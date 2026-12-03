@@ -14,7 +14,7 @@ import {
   Link2,
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/sales-orders";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/sales-orders`;
 
 const getAuthConfig = () => ({
   headers: {

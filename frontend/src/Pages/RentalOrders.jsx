@@ -5,7 +5,7 @@ import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
 import { Plus, Search, Pencil, Trash2, X } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/rental-orders";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/rental-orders`;
 
 const getAuthConfig = () => ({
   headers: {

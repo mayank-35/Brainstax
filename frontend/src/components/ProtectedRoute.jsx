@@ -16,7 +16,7 @@ export default function ProtectedRoute() {
     }
 
     axios
-      .get("http://localhost:5000/api/auth/profile", {
+      .get(`${import.meta.env.VITE_API_URL}/api/auth/profile`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },

@@ -30,7 +30,7 @@ import {
   Legend,
 } from "recharts";
 
-const API_URL = "http://localhost:5000/api/leads";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/leads`;
 
 const COLORS = [
   "#700ba8",

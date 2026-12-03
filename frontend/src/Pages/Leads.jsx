@@ -15,10 +15,10 @@ import {
   CheckCircle,
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/leads";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/leads`;
 
 const ORDERS_API =
-  "http://localhost:5000/api/sales-orders";
+  `${import.meta.env.VITE_API_URL}/api/sales-orders`;
 
 const getAuthConfig = () => ({
   headers: {

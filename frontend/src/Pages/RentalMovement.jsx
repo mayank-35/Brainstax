@@ -17,10 +17,10 @@ import {
 } from "lucide-react";
 
 const API_URL =
-  "http://localhost:5000/api/rental-movements";
+  `${import.meta.env.VITE_API_URL}/api/rental-movements`;
 
 const RENTAL_API =
-  "http://localhost:5000/api/rental-orders";
+  `${import.meta.env.VITE_API_URL}/api/rental-orders`;
 
 const getAuthConfig = () => ({
   headers: {

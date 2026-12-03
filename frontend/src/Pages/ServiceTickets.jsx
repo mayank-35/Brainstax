@@ -16,7 +16,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/service-tickets";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/service-tickets`;
 
 const getAuthConfig = () => ({
   headers: {

@@ -17,17 +17,37 @@ const dashboardRoutes = require("./routes/dashboardRoutes");
 
 const app = express();
 
+// Check required environment variables
 if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
   console.error("Missing required environment variables");
   process.exit(1);
 }
 
+// Allowed frontend URLs
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://localhost:4173",
+  process.env.FRONTEND_URL,
+]
+  .filter(Boolean)
+  .map((url) => url.trim().replace(/\/+$/, ""));
+
+// CORS Configuration
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: function (origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error("Origin not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 
+// Middleware
 app.use(express.json());
 
 // Authentication Routes
@@ -59,29 +79,64 @@ app.use("/api/dashboard", dashboardRoutes);
 
 // Home Route
 app.get("/", (req, res) => {
-  res.send("Brainstax Backend is Running");
+  res.json({
+    success: true,
+    message: "Brainstax Backend is Running",
+  });
 });
 
 // Test API
 app.get("/api/test", (req, res) => {
-  res.json({
-    success: true,
-    message: "Brainstax API is working",
-    database:
-      mongoose.connection.readyState === 1
-        ? "Connected"
-        : "Disconnected",
+  const connected = mongoose.connection.readyState === 1;
+
+  res.status(connected ? 200 : 503).json({
+    success: connected,
+    message: connected
+      ? "Brainstax API is working"
+      : "Database unavailable",
+    database: connected
+      ? "Connected"
+      : "Disconnected",
   });
 });
 
+// Unknown API Routes
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
+});
+
+// Global Error Handler
+app.use((error, req, res, next) => {
+  console.error(error.message);
+
+  if (error.message === "Origin not allowed by CORS") {
+    return res.status(403).json({
+      success: false,
+      message: "Origin not allowed",
+    });
+  }
+
+  res.status(error.status === 400 ? 400 : 500).json({
+    success: false,
+    message: error.status === 400
+      ? "Invalid request"
+      : "Internal server error",
+  });
+});
+
+// Server Port
 const PORT = process.env.PORT || 5000;
 
+// Connect MongoDB and Start Server
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => {
     console.log("MongoDB Connected Successfully");
 
-    app.listen(PORT, () => {
+    app.listen(PORT, "0.0.0.0", () => {
       console.log(
         `Brainstax Server running on port ${PORT}`
       );

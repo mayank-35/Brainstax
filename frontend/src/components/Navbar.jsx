@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/dashboard";
+/* const API_URL = `${import.meta.env.VITE_API_URL}/api/dashboard`; */
 
 const modules = [
   { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },

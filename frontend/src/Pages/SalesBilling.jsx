@@ -9,8 +9,8 @@ import {
   Receipt, Wallet, Clock, IndianRupee, Printer,
 } from "lucide-react";
 
-const API_URL = "http://localhost:5000/api/sales-billing";
-const ORDERS_URL = "http://localhost:5000/api/sales-orders";
+const API_URL = `${import.meta.env.VITE_API_URL}/api/sales-billing`;
+const ORDERS_URL = `${import.meta.env.VITE_API_URL}/api/sales-orders`;
 
 const getAuthConfig = () => ({
   headers: {
