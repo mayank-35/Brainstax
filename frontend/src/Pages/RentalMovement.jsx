@@ -1,0 +1,1114 @@
+
+import { useState, useEffect } from "react";
+import axios from "axios";
+import Sidebar from "../components/Sidebar";
+import Navbar from "../components/Navbar";
+
+import {
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  X,
+  Truck,
+  Package,
+  CheckCircle,
+  Clock,
+} from "lucide-react";
+
+const API_URL =
+  "http://localhost:5000/api/rental-movements";
+
+const RENTAL_API =
+  "http://localhost:5000/api/rental-orders";
+
+const getAuthConfig = () => ({
+  headers: {
+    Authorization: `Bearer ${
+      localStorage.getItem("token") ||
+      sessionStorage.getItem("token")
+    }`,
+  },
+});
+
+const emptyForm = {
+  rentalId: "",
+  customer: "",
+  product: "",
+  quantity: 1,
+  dispatchDate: "",
+  deliveryDate: "",
+  expectedReturn: "",
+  actualReturn: "",
+  condition: "Good",
+  status: "Pending",
+};
+
+const formatDate = (date) =>
+  date ? String(date).slice(0, 10) : "";
+
+const movementId = (id) =>
+  `RM-${String(id).slice(-6).toUpperCase()}`;
+
+const isValidRentalId = (id) =>
+  /^[a-fA-F0-9]{24}$/.test(String(id || ""));
+
+const rentalOrderId = (id) =>
+  isValidRentalId(id)
+    ? `RO-${String(id).slice(-6).toUpperCase()}`
+    : id || "-";
+
+const statusColors = {
+  Pending: "bg-yellow-100 text-yellow-700",
+  Dispatched: "bg-purple-100 text-purple-700",
+  "In Transit": "bg-blue-100 text-blue-700",
+  Delivered: "bg-indigo-100 text-indigo-700",
+  Returned: "bg-green-100 text-green-700",
+  Overdue: "bg-red-100 text-red-700",
+};
+
+const inputClass =
+  "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700";
+
+export default function RentalMovement() {
+  const [movements, setMovements] = useState([]);
+  const [rentalOrders, setRentalOrders] = useState([]);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({ ...emptyForm });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [ordersError, setOrdersError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Fetch Rental Movements
+  async function fetchMovements() {
+    setLoading(true);
+    setError("");
+
+    try {
+      const response = await axios.get(
+        API_URL,
+        getAuthConfig()
+      );
+
+      setMovements(response.data.movements || []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Failed to fetch rental movements."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // Fetch Rental Orders
+  async function fetchRentalOrders() {
+    setOrdersError("");
+
+    try {
+      const response = await axios.get(
+        RENTAL_API,
+        getAuthConfig()
+      );
+
+      setRentalOrders(response.data.orders || []);
+    } catch (err) {
+      setRentalOrders([]);
+      setOrdersError(
+        err.response?.data?.message ||
+        "Failed to fetch rental orders."
+      );
+    }
+  }
+
+  useEffect(() => {
+    fetchMovements();
+    fetchRentalOrders();
+  }, []);
+
+  // Available Rental Orders
+  const availableOrders = rentalOrders.filter((order) => {
+    if (
+      order.status === "Cancelled" ||
+      order.status === "Returned"
+    ) {
+      return false;
+    }
+
+    return !movements.some(
+      (movement) =>
+        String(movement.rentalId) === String(order._id)
+    );
+  });
+
+  // Automatically fill selected Rental Order details
+  function selectRentalOrder(id) {
+    const order = availableOrders.find(
+      (item) => item._id === id
+    );
+
+    if (!order) {
+      setForm({ ...emptyForm });
+      return;
+    }
+
+    setForm((old) => ({
+      ...old,
+      rentalId: order._id,
+      customer: order.customer,
+      product: order.product,
+      quantity: order.quantity,
+      dispatchDate: formatDate(order.startDate),
+      expectedReturn: formatDate(order.endDate),
+      deliveryDate: "",
+      actualReturn: "",
+    }));
+
+    setError("");
+  }
+
+  // Search and Filter
+  const filteredMovements = movements.filter((item) => {
+    const matchesSearch = [
+      item._id,
+      movementId(item._id),
+      item.rentalId,
+      rentalOrderId(item.rentalId),
+      item.customer,
+      item.product,
+    ].some((value) =>
+      String(value || "")
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    );
+
+    return (
+      matchesSearch &&
+      (filter === "All" || item.status === filter)
+    );
+  });
+
+  async function addMovement() {
+    setForm({ ...emptyForm });
+    setEditingId(null);
+    setError("");
+    setSuccess("");
+
+    await fetchRentalOrders();
+
+    setShowModal(true);
+  }
+
+  function editMovement(item) {
+    if (!isValidRentalId(item.rentalId)) {
+      setError(
+        "This is an old movement without a linked rental order."
+      );
+      return;
+    }
+
+    setForm({
+      rentalId: item.rentalId,
+      customer: item.customer,
+      product: item.product,
+      quantity: item.quantity,
+      dispatchDate: formatDate(item.dispatchDate),
+      deliveryDate: formatDate(item.deliveryDate),
+      expectedReturn: formatDate(item.expectedReturn),
+      actualReturn: formatDate(item.actualReturn),
+      condition: item.condition,
+      status: item.status,
+    });
+
+    setEditingId(item._id);
+    setError("");
+    setSuccess("");
+    setShowModal(true);
+  }
+
+  function closeModal() {
+    if (saving) return;
+
+    setShowModal(false);
+    setEditingId(null);
+    setForm({ ...emptyForm });
+    setError("");
+  }
+
+  // Delete Rental Movement
+  async function deleteMovement(id) {
+    if (
+      !window.confirm(
+        "Delete this rental movement? Rental order status will remain unchanged."
+      )
+    ) {
+      return;
+    }
+
+    setError("");
+    setSuccess("");
+
+    try {
+      await axios.delete(
+        `${API_URL}/${id}`,
+        getAuthConfig()
+      );
+
+      setMovements((old) =>
+        old.filter((item) => item._id !== id)
+      );
+
+      setSuccess("Rental movement deleted successfully.");
+
+      await fetchRentalOrders();
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Failed to delete rental movement."
+      );
+    }
+  }
+
+  // Create or Update Rental Movement
+  async function saveMovement(e) {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (!isValidRentalId(form.rentalId)) {
+      setError("Please select a valid rental order.");
+      return;
+    }
+
+    if (
+      !editingId &&
+      !availableOrders.some(
+        (order) => order._id === form.rentalId
+      )
+    ) {
+      setError("This rental order is no longer available.");
+      return;
+    }
+
+    if (form.expectedReturn < form.dispatchDate) {
+      setError(
+        "Expected return cannot be before dispatch date."
+      );
+      return;
+    }
+
+    if (
+      form.deliveryDate &&
+      form.deliveryDate < form.dispatchDate
+    ) {
+      setError(
+        "Delivery date cannot be before dispatch date."
+      );
+      return;
+    }
+
+    if (
+      form.actualReturn &&
+      form.actualReturn <
+        (form.deliveryDate || form.dispatchDate)
+    ) {
+      setError(
+        "Return date cannot be before delivery or dispatch."
+      );
+      return;
+    }
+
+    if (
+      form.status === "Returned" &&
+      !form.actualReturn
+    ) {
+      setError("Please enter the actual return date.");
+      return;
+    }
+
+    if (
+      form.status === "Delivered" &&
+      !form.deliveryDate
+    ) {
+      setError("Please enter the delivery date.");
+      return;
+    }
+
+    setSaving(true);
+
+    const newMovement = {
+      rentalId: form.rentalId,
+      dispatchDate: form.dispatchDate,
+      deliveryDate: form.deliveryDate || null,
+      actualReturn: form.actualReturn || null,
+      condition: form.condition,
+      status: form.status,
+    };
+
+    try {
+      if (editingId) {
+        const response = await axios.put(
+          `${API_URL}/${editingId}`,
+          newMovement,
+          getAuthConfig()
+        );
+
+        setMovements((old) =>
+          old.map((item) =>
+            item._id === editingId
+              ? response.data.movement
+              : item
+          )
+        );
+
+        setSuccess(
+          "Rental movement updated successfully."
+        );
+      } else {
+        const response = await axios.post(
+          API_URL,
+          newMovement,
+          getAuthConfig()
+        );
+
+        setMovements((old) => [
+          response.data.movement,
+          ...old,
+        ]);
+
+        setSuccess(
+          "Rental movement created successfully."
+        );
+      }
+
+      setShowModal(false);
+      setForm({ ...emptyForm });
+      setEditingId(null);
+
+      await fetchRentalOrders();
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Failed to save rental movement."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const originalMovement = movements.find(
+    (item) => item._id === editingId
+  );
+
+  const isReturned =
+    originalMovement?.status === "Returned";
+
+  const stats = [
+    {
+      title: "Total Movements",
+      value: movements.length,
+      icon: Package,
+    },
+    {
+      title: "In Transit",
+      value: movements.filter(
+        (item) => item.status === "In Transit"
+      ).length,
+      icon: Truck,
+    },
+    {
+      title: "Delivered",
+      value: movements.filter(
+        (item) => item.status === "Delivered"
+      ).length,
+      icon: Clock,
+    },
+    {
+      title: "Returned",
+      value: movements.filter(
+        (item) => item.status === "Returned"
+      ).length,
+      icon: CheckCircle,
+    },
+  ];
+
+  return (
+    <div className="flex min-h-screen bg-[#f4f5f9]">
+
+      <Sidebar />
+
+      <div className="flex-1 min-w-0">
+
+        <Navbar />
+
+        <main className="p-6">
+
+          {/* Page Heading */}
+
+          <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+
+            <div>
+              <h1 className="text-2xl font-semibold">
+                Rental Movement
+              </h1>
+
+              <p className="text-sm text-gray-500 mt-2">
+                Track equipment dispatch, delivery and returns.
+              </p>
+            </div>
+
+            <button
+              onClick={addMovement}
+              disabled={loading || saving}
+              className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+            >
+              <Plus size={18} />
+              Add Movement
+            </button>
+
+          </div>
+
+          {/* Error Message */}
+
+          {error && !showModal && (
+            <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-5">
+              {error}
+            </div>
+          )}
+
+          {/* Success Message */}
+
+          {success && (
+            <div className="bg-green-50 border border-green-200 text-green-700 p-3 rounded-lg mb-5">
+              {success}
+            </div>
+          )}
+
+          {/* Legacy Record Warning */}
+
+          {movements.some(
+            (item) => !isValidRentalId(item.rentalId)
+          ) && (
+            <div className="bg-yellow-50 border border-yellow-200 text-yellow-700 p-3 rounded-lg mb-5 text-sm">
+              Some old movements are not linked to rental orders.
+              These records cannot be edited until migrated.
+            </div>
+          )}
+
+          {/* Summary Cards */}
+
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+
+            {stats.map(({ title, value, icon: Icon }) => (
+
+              <div
+                key={title}
+                className="bg-white border border-gray-200 rounded-xl p-5"
+              >
+
+                <div className="flex justify-between items-center">
+
+                  <p className="text-sm text-gray-500">
+                    {title}
+                  </p>
+
+                  <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
+                    <Icon size={20} />
+                  </div>
+
+                </div>
+
+                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
+                  {loading ? "..." : value}
+                </h2>
+
+              </div>
+
+            ))}
+
+          </div>
+
+          {/* Movement Table */}
+
+          <div className="bg-white rounded-xl border border-gray-200">
+
+            <div className="flex flex-wrap justify-between items-center gap-4 p-5">
+
+              <h2 className="font-semibold">
+                All Rental Movements
+              </h2>
+
+              <div className="flex flex-wrap gap-3">
+
+                <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2">
+
+                  <Search
+                    size={18}
+                    className="text-gray-400"
+                  />
+
+                  <input
+                    value={search}
+                    onChange={(e) =>
+                      setSearch(e.target.value)
+                    }
+                    placeholder="Search movements..."
+                    className="outline-none text-sm"
+                  />
+
+                </div>
+
+                <select
+                  value={filter}
+                  onChange={(e) =>
+                    setFilter(e.target.value)
+                  }
+                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="All">
+                    All Status
+                  </option>
+
+                  {Object.keys(statusColors).map(
+                    (status) => (
+                      <option key={status}>
+                        {status}
+                      </option>
+                    )
+                  )}
+                </select>
+
+              </div>
+
+            </div>
+
+            <div className="overflow-x-auto">
+
+              <table className="w-full text-sm text-left whitespace-nowrap">
+
+                <thead className="bg-purple-50 text-gray-600">
+
+                  <tr>
+
+                    {[
+                      "Movement ID",
+                      "Rental ID",
+                      "Customer",
+                      "Equipment",
+                      "Quantity",
+                      "Dispatch Date",
+                      "Delivery Date",
+                      "Expected Return",
+                      "Actual Return",
+                      "Condition",
+                      "Status",
+                      "Actions",
+                    ].map((heading) => (
+
+                      <th
+                        key={heading}
+                        className="px-4 py-4 font-medium"
+                      >
+                        {heading}
+                      </th>
+
+                    ))}
+
+                  </tr>
+
+                </thead>
+
+                <tbody>
+
+                  {loading ? (
+
+                    <tr>
+                      <td
+                        colSpan={12}
+                        className="text-center p-10 text-purple-700"
+                      >
+                        Loading rental movements...
+                      </td>
+                    </tr>
+
+                  ) : (
+
+                    filteredMovements.map((item) => (
+
+                      <tr
+                        key={item._id}
+                        className="border-b border-gray-100 hover:bg-gray-50"
+                      >
+
+                        <td
+                          className="px-4 py-4 text-purple-700 font-medium"
+                          title={item._id}
+                        >
+                          {movementId(item._id)}
+                        </td>
+
+                        <td
+                          className="px-4 py-4 text-purple-700 font-medium"
+                          title={item.rentalId}
+                        >
+                          {rentalOrderId(item.rentalId)}
+
+                          {!isValidRentalId(item.rentalId) && (
+                            <span className="block text-xs text-yellow-600">
+                              Legacy record
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-4 font-medium">
+                          {item.customer}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {item.product}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {item.quantity}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {formatDate(item.dispatchDate)}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {formatDate(item.deliveryDate) || "-"}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {formatDate(item.expectedReturn)}
+                        </td>
+
+                        <td className="px-4 py-4">
+                          {formatDate(item.actualReturn) || "-"}
+                        </td>
+
+                        <td className="px-4 py-4">
+
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs ${
+                              item.condition === "Good"
+                                ? "bg-green-100 text-green-700"
+                                : item.condition === "Damaged"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-yellow-100 text-yellow-700"
+                            }`}
+                          >
+                            {item.condition}
+                          </span>
+
+                        </td>
+
+                        <td className="px-4 py-4">
+
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs ${
+                              statusColors[item.status] ||
+                              "bg-gray-100 text-gray-700"
+                            }`}
+                          >
+                            {item.status}
+                          </span>
+
+                        </td>
+
+                        <td className="px-4 py-4">
+
+                          <div className="flex gap-3">
+
+                            <button
+                              onClick={() =>
+                                editMovement(item)
+                              }
+                              disabled={
+                                !isValidRentalId(item.rentalId)
+                              }
+                              className="text-purple-700 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                              title={
+                                isValidRentalId(item.rentalId)
+                                  ? "Edit Movement"
+                                  : "Legacy record requires migration"
+                              }
+                            >
+                              <Pencil size={17} />
+                            </button>
+
+                            <button
+                              onClick={() =>
+                                deleteMovement(item._id)
+                              }
+                              className="text-red-500 cursor-pointer"
+                              title="Delete Movement"
+                            >
+                              <Trash2 size={17} />
+                            </button>
+
+                          </div>
+
+                        </td>
+
+                      </tr>
+
+                    ))
+
+                  )}
+
+                  {!loading &&
+                    filteredMovements.length === 0 && (
+
+                    <tr>
+
+                      <td
+                        colSpan={12}
+                        className="text-center p-10 text-gray-400"
+                      >
+                        No rental movements found.
+                      </td>
+
+                    </tr>
+
+                  )}
+
+                </tbody>
+
+              </table>
+
+            </div>
+
+            <div className="p-4 text-sm text-gray-500">
+              Showing {filteredMovements.length} of{" "}
+              {movements.length} movements
+            </div>
+
+          </div>
+
+        </main>
+
+      </div>
+
+      {/* Add / Edit Movement Modal */}
+
+      {showModal && (
+
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+
+          <div className="bg-white rounded-xl w-full max-w-xl p-6 max-h-[90vh] overflow-y-auto">
+
+            <div className="flex justify-between items-center mb-6">
+
+              <h2 className="text-xl font-semibold">
+                {editingId
+                  ? "Edit Rental Movement"
+                  : "Add Rental Movement"}
+              </h2>
+
+              <button
+                onClick={closeModal}
+                disabled={saving}
+                aria-label="Close"
+                className="cursor-pointer"
+              >
+                <X size={22} />
+              </button>
+
+            </div>
+
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-4 text-sm">
+                {error}
+              </div>
+            )}
+
+            {!editingId && ordersError && (
+              <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-4 text-sm">
+                {ordersError}
+              </div>
+            )}
+
+            <form
+              onSubmit={saveMovement}
+              className="space-y-4"
+            >
+
+              {/* Rental Order Selection */}
+
+              <div>
+
+                <label className="block text-sm font-medium mb-2">
+                  Select Rental Order
+                </label>
+
+                {editingId ? (
+
+                  <input
+                    value={`${rentalOrderId(form.rentalId)} - ${form.customer}`}
+                    readOnly
+                    className={`${inputClass} bg-gray-100 cursor-not-allowed`}
+                  />
+
+                ) : (
+
+                  <select
+                    required
+                    value={form.rentalId}
+                    onChange={(e) =>
+                      selectRentalOrder(e.target.value)
+                    }
+                    className={inputClass}
+                  >
+
+                    <option value="">
+                      Select a rental order
+                    </option>
+
+                    {availableOrders.map((order) => (
+
+                      <option
+                        key={order._id}
+                        value={order._id}
+                      >
+                        {rentalOrderId(order._id)} -{" "}
+                        {order.customer} - {order.product}
+                      </option>
+
+                    ))}
+
+                  </select>
+
+                )}
+
+                {!editingId &&
+                  !ordersError &&
+                  availableOrders.length === 0 && (
+
+                  <p className="text-xs text-orange-600 mt-2">
+                    No available rental orders. Create a new
+                    rental order first.
+                  </p>
+
+                )}
+
+              </div>
+
+              {form.rentalId && (
+
+                <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-sm text-purple-700">
+                  Customer, equipment, quantity and expected
+                  return date are automatically filled from
+                  the selected rental order.
+                </div>
+
+              )}
+
+              {/* Auto-filled Fields */}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                {[
+                  ["customer", "Customer Name", "text"],
+                  ["product", "Equipment Name", "text"],
+                  ["quantity", "Quantity", "number"],
+                  ["expectedReturn", "Expected Return", "date"],
+                ].map(([key, label, type]) => (
+
+                  <div key={key}>
+
+                    <label className="block text-sm font-medium mb-2">
+                      {label}
+                    </label>
+
+                    <input
+                      type={type}
+                      value={form[key]}
+                      readOnly
+                      className={`${inputClass} bg-gray-100 cursor-not-allowed`}
+                    />
+
+                  </div>
+
+                ))}
+
+              </div>
+
+              {/* Movement Dates */}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+                {[
+                  ["dispatchDate", "Dispatch Date"],
+                  ["deliveryDate", "Delivery Date"],
+                  ["actualReturn", "Actual Return"],
+                ].map(([key, label]) => (
+
+                  <div key={key}>
+
+                    <label className="block text-sm font-medium mb-2">
+                      {label}
+                    </label>
+
+                    <input
+                      type="date"
+                      required={
+                        key === "dispatchDate" ||
+                        (
+                          key === "deliveryDate" &&
+                          form.status === "Delivered"
+                        ) ||
+                        (
+                          key === "actualReturn" &&
+                          form.status === "Returned"
+                        )
+                      }
+                      min={
+                        key === "deliveryDate"
+                          ? form.dispatchDate
+                          : key === "actualReturn"
+                          ? form.deliveryDate ||
+                            form.dispatchDate
+                          : undefined
+                      }
+                      max={
+                        key === "dispatchDate"
+                          ? form.expectedReturn || undefined
+                          : undefined
+                      }
+                      value={form[key]}
+                      onChange={(e) =>
+                        setForm((old) => ({
+                          ...old,
+                          [key]: e.target.value,
+                        }))
+                      }
+                      className={inputClass}
+                    />
+
+                  </div>
+
+                ))}
+
+              </div>
+
+              {/* Condition and Status */}
+
+              <div className="grid grid-cols-2 gap-4">
+
+                <div>
+
+                  <label className="block text-sm font-medium mb-2">
+                    Equipment Condition
+                  </label>
+
+                  <select
+                    value={form.condition}
+                    onChange={(e) =>
+                      setForm((old) => ({
+                        ...old,
+                        condition: e.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option>Good</option>
+                    <option>Fair</option>
+                    <option>Damaged</option>
+                    <option>Needs Maintenance</option>
+                  </select>
+
+                </div>
+
+                <div>
+
+                  <label className="block text-sm font-medium mb-2">
+                    Movement Status
+                  </label>
+
+                  <select
+                    value={form.status}
+                    disabled={isReturned}
+                    onChange={(e) =>
+                      setForm((old) => ({
+                        ...old,
+                        status: e.target.value,
+                      }))
+                    }
+                    className={`${inputClass} disabled:bg-gray-100`}
+                  >
+
+                    {Object.keys(statusColors).map(
+                      (status) => (
+
+                        <option key={status}>
+                          {status}
+                        </option>
+
+                      )
+                    )}
+
+                  </select>
+
+                </div>
+
+              </div>
+
+              {form.status === "Returned" && (
+
+                <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-green-700">
+                  Saving this movement as Returned will also
+                  update the linked Rental Order status to
+                  Returned.
+                </div>
+
+              )}
+
+              {/* Modal Buttons */}
+
+              <div className="flex justify-end gap-3 pt-4">
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={closeModal}
+                  className="border border-gray-300 px-5 py-2 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={
+                    saving ||
+                    !form.rentalId ||
+                    (!editingId && !!ordersError)
+                  }
+                  className="bg-[#700ba8] text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
+                >
+                  {saving
+                    ? "Saving..."
+                    : editingId
+                    ? "Update Movement"
+                    : "Save Movement"}
+                </button>
+
+              </div>
+
+            </form>
+
+          </div>
+
+        </div>
+
+      )}
+
+    </div>
+  );
+}
