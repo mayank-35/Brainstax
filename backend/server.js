@@ -27,6 +27,7 @@ if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
 const allowedOrigins = [
   "http://localhost:5173",
   "http://localhost:4173",
+  "https://brainstax-pz4b.vercel.app",
   process.env.FRONTEND_URL,
 ]
   .filter(Boolean)
