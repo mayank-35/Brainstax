@@ -3,18 +3,26 @@ const mongoose = require("mongoose");
 
 const RentalMovement = require("../models/RentalMovement");
 const RentalOrder = require("../models/RentalOrder");
+
 const authMiddleware = require("../middleware/authMiddleware");
+const requireRole = require("../middleware/roleMiddleware");
 
 const router = express.Router();
 
 router.use(authMiddleware);
+router.use(requireRole("Admin", "Employee"));
 
-// Identify logged-in user
+// ========================================
+// USER AND ORGANIZATION IDENTIFICATION
+// ========================================
+
 router.use((req, res, next) => {
   const userId =
-    req.user.id ||
-    req.user.userId ||
-    req.user._id;
+    req.user?.id ||
+    req.user?.userId ||
+    req.user?._id;
+
+  const organizationId = req.user?.organizationId;
 
   if (!mongoose.isValidObjectId(userId)) {
     return res.status(401).json({
@@ -23,29 +31,79 @@ router.use((req, res, next) => {
     });
   }
 
+  if (!mongoose.isValidObjectId(organizationId)) {
+    return res.status(403).json({
+      success: false,
+      message: "Organization access is required.",
+    });
+  }
+
   req.ownerId = userId;
+  req.organizationId = organizationId;
+
+  req.organizationScope = {
+    organizationId,
+  };
+
+  req.accessScope = {
+    organizationId,
+
+    ...(req.user.role === "Admin"
+      ? {}
+      : { createdBy: userId }),
+  };
+
   next();
 });
 
-// Allowed movement fields
+// ========================================
+// ALLOWED MOVEMENT FIELDS
+// ========================================
+
 function getMovementData(body) {
-  return {
-    dispatchDate: body.dispatchDate,
-    deliveryDate: body.deliveryDate || null,
-    actualReturn: body.actualReturn || null,
-    condition: body.condition,
-    status: body.status,
-  };
+  const data = {};
+
+  const allowedFields = [
+    "dispatchDate",
+    "deliveryDate",
+    "actualReturn",
+    "condition",
+    "status",
+  ];
+
+  allowedFields.forEach((field) => {
+    if (body[field] !== undefined) {
+      data[field] = body[field];
+    }
+  });
+
+  if (data.deliveryDate === "") {
+    data.deliveryDate = null;
+  }
+
+  if (data.actualReturn === "") {
+    data.actualReturn = null;
+  }
+
+  return data;
 }
 
-// Custom API error
+// ========================================
+// CUSTOM API ERROR
+// ========================================
+
 function apiError(statusCode, message) {
   const error = new Error(message);
+
   error.statusCode = statusCode;
+
   return error;
 }
 
-// Error handling
+// ========================================
+// ERROR HANDLING
+// ========================================
+
 function handleError(res, error) {
   if (error.statusCode) {
     return res.status(error.statusCode).json({
@@ -57,7 +115,8 @@ function handleError(res, error) {
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
-      message: "Movement already exists for this rental order.",
+      message:
+        "Movement already exists for this rental order.",
     });
   }
 
@@ -71,16 +130,46 @@ function handleError(res, error) {
     });
   }
 
-  console.error(error);
+  if (error.name === "VersionError") {
+    return res.status(409).json({
+      success: false,
+      message:
+        "Movement was updated by another user. Please refresh.",
+    });
+  }
+
+  console.error("Rental Movement Error:", error);
 
   return res.status(500).json({
     success: false,
-    message: "Internal server error",
+    message: "Internal server error.",
   });
 }
 
-// Synchronize Rental Order Status
-async function syncRentalStatus(movement, ownerId, session) {
+// ========================================
+// VALIDATE MOVEMENT ID
+// ========================================
+
+router.param("id", (req, res, next, id) => {
+  if (!mongoose.isValidObjectId(id)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid movement ID.",
+    });
+  }
+
+  next();
+});
+
+// ========================================
+// SYNCHRONIZE RENTAL ORDER STATUS
+// ========================================
+
+async function syncRentalStatus(
+  movement,
+  organizationId,
+  session
+) {
   const statusMap = {
     Pending: "Pending",
     Dispatched: "Active",
@@ -93,12 +182,20 @@ async function syncRentalStatus(movement, ownerId, session) {
   const order = await RentalOrder.findOneAndUpdate(
     {
       _id: movement.rentalId,
-      createdBy: ownerId,
+
+      organizationId,
+
       status: { $ne: "Cancelled" },
     },
     {
       $set: {
         status: statusMap[movement.status],
+      },
+
+      // Increment version for concurrent updates
+
+      $inc: {
+        __v: 1,
       },
     },
     {
@@ -116,12 +213,15 @@ async function syncRentalStatus(movement, ownerId, session) {
   }
 }
 
+// ========================================
 // GET ALL RENTAL MOVEMENTS
+// ========================================
+
 router.get("/", async (req, res) => {
   try {
-    const movements = await RentalMovement.find({
-      createdBy: req.ownerId,
-    })
+    const movements = await RentalMovement.find(
+      req.accessScope
+    )
       .sort({ createdAt: -1 })
       .lean();
 
@@ -129,12 +229,45 @@ router.get("/", async (req, res) => {
       success: true,
       movements,
     });
+
   } catch (error) {
     handleError(res, error);
   }
 });
 
+// ========================================
+// GET SINGLE RENTAL MOVEMENT
+// ========================================
+
+router.get("/:id", async (req, res) => {
+  try {
+    const movement = await RentalMovement.findOne({
+      _id: req.params.id,
+
+      ...req.accessScope,
+    });
+
+    if (!movement) {
+      return res.status(404).json({
+        success: false,
+        message: "Rental movement not found.",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      movement,
+    });
+
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
+// ========================================
 // CREATE RENTAL MOVEMENT
+// ========================================
+
 router.post("/", async (req, res) => {
   let session;
 
@@ -148,6 +281,8 @@ router.post("/", async (req, res) => {
       });
     }
 
+    await RentalMovement.init();
+
     session = await mongoose.startSession();
 
     let movement;
@@ -155,11 +290,15 @@ router.post("/", async (req, res) => {
     await session.withTransaction(async () => {
       const order = await RentalOrder.findOne({
         _id: rentalId,
-        createdBy: req.ownerId,
+
+        ...req.accessScope,
       }).session(session);
 
       if (!order) {
-        throw apiError(404, "Rental order not found.");
+        throw apiError(
+          404,
+          "Rental order not found."
+        );
       }
 
       if (
@@ -172,11 +311,13 @@ router.post("/", async (req, res) => {
         );
       }
 
-      // Prevent duplicate movement
+      // Prevent duplicate movement in organization
+
       const existingMovement =
         await RentalMovement.findOne({
           rentalId: order._id,
-          createdBy: req.ownerId,
+
+          organizationId: req.organizationId,
         }).session(session);
 
       if (existingMovement) {
@@ -186,17 +327,24 @@ router.post("/", async (req, res) => {
         );
       }
 
-      // Copy details directly from Rental Order
+      // Copy protected details from Rental Order
+
       const movements = await RentalMovement.create(
         [
           {
             ...getMovementData(req.body),
 
             rentalId: order._id,
+
             customer: order.customer,
+
             product: order.product,
+
             quantity: order.quantity,
+
             expectedReturn: order.endDate,
+
+            organizationId: req.organizationId,
 
             createdBy: req.ownerId,
           },
@@ -206,21 +354,27 @@ router.post("/", async (req, res) => {
 
       movement = movements[0];
 
-      // Update Rental Order status
+      // Synchronize Rental Order status
+
       await syncRentalStatus(
         movement,
-        req.ownerId,
+        req.organizationId,
         session
       );
     });
 
     res.status(201).json({
       success: true,
-      message: "Rental movement created successfully",
+
+      message:
+        "Rental movement created successfully.",
+
       movement,
     });
+
   } catch (error) {
     handleError(res, error);
+
   } finally {
     if (session) {
       await session.endSession();
@@ -228,18 +382,14 @@ router.post("/", async (req, res) => {
   }
 });
 
+// ========================================
 // UPDATE RENTAL MOVEMENT
+// ========================================
+
 router.put("/:id", async (req, res) => {
   let session;
 
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid movement ID",
-      });
-    }
-
     session = await mongoose.startSession();
 
     let movement;
@@ -247,7 +397,8 @@ router.put("/:id", async (req, res) => {
     await session.withTransaction(async () => {
       movement = await RentalMovement.findOne({
         _id: req.params.id,
-        createdBy: req.ownerId,
+
+        ...req.accessScope,
       }).session(session);
 
       if (!movement) {
@@ -260,12 +411,14 @@ router.put("/:id", async (req, res) => {
       if (!mongoose.isValidObjectId(movement.rentalId)) {
         throw apiError(
           400,
-          "This is an old movement without a valid linked rental order."
+          "This movement does not have a valid linked rental order."
         );
       }
 
+      // Prevent linked rental order modification
+
       if (
-        req.body.rentalId &&
+        req.body.rentalId !== undefined &&
         String(req.body.rentalId) !==
           String(movement.rentalId)
       ) {
@@ -275,8 +428,33 @@ router.put("/:id", async (req, res) => {
         );
       }
 
+      // Verify linked rental order
+
+      const order = await RentalOrder.findOne({
+        _id: movement.rentalId,
+
+        ...req.organizationScope,
+      }).session(session);
+
+      if (!order) {
+        throw apiError(
+          404,
+          "Linked rental order not found."
+        );
+      }
+
+      if (order.status === "Cancelled") {
+        throw apiError(
+          409,
+          "Cannot update movement of a cancelled rental order."
+        );
+      }
+
+      // Prevent reopening returned movement
+
       if (
         movement.status === "Returned" &&
+        req.body.status !== undefined &&
         req.body.status !== "Returned"
       ) {
         throw apiError(
@@ -285,25 +463,33 @@ router.put("/:id", async (req, res) => {
         );
       }
 
-      movement.set(getMovementData(req.body));
+      movement.set(
+        getMovementData(req.body)
+      );
 
       await movement.save({ session });
 
       // Synchronize Rental Order status
+
       await syncRentalStatus(
         movement,
-        req.ownerId,
+        req.organizationId,
         session
       );
     });
 
     res.status(200).json({
       success: true,
-      message: "Rental movement updated successfully",
+
+      message:
+        "Rental movement updated successfully.",
+
       movement,
     });
+
   } catch (error) {
     handleError(res, error);
+
   } finally {
     if (session) {
       await session.endSession();
@@ -311,35 +497,103 @@ router.put("/:id", async (req, res) => {
   }
 });
 
+// ========================================
 // DELETE RENTAL MOVEMENT
+// ========================================
+
 router.delete("/:id", async (req, res) => {
+  let session;
+
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid movement ID",
-      });
-    }
+    session = await mongoose.startSession();
 
-    const movement =
-      await RentalMovement.findOneAndDelete({
+    await session.withTransaction(async () => {
+      const movement = await RentalMovement.findOne({
         _id: req.params.id,
-        createdBy: req.ownerId,
-      });
 
-    if (!movement) {
-      return res.status(404).json({
-        success: false,
-        message: "Rental movement not found",
-      });
-    }
+        ...req.accessScope,
+      }).session(session);
+
+      if (!movement) {
+        throw apiError(
+          404,
+          "Rental movement not found."
+        );
+      }
+
+      // Preserve dispatched and returned movement records
+
+      if (movement.status !== "Pending") {
+        throw apiError(
+          409,
+          "Only pending rental movements can be deleted."
+        );
+      }
+
+      const order = await RentalOrder.findOne({
+        _id: movement.rentalId,
+
+        ...req.organizationScope,
+      }).session(session);
+
+      if (order && order.status !== "Cancelled") {
+        if (order.status !== "Pending") {
+          throw apiError(
+            409,
+            "Linked rental order is not pending."
+          );
+        }
+
+        await RentalOrder.updateOne(
+          {
+            _id: order._id,
+
+            organizationId: req.organizationId,
+
+            status: "Pending",
+          },
+          {
+            $inc: {
+              __v: 1,
+            },
+          },
+          { session }
+        );
+      }
+
+      const result = await RentalMovement.deleteOne(
+        {
+          _id: movement._id,
+
+          ...req.accessScope,
+
+          status: "Pending",
+        },
+        { session }
+      );
+
+      if (result.deletedCount !== 1) {
+        throw apiError(
+          409,
+          "Movement could not be deleted. Please refresh."
+        );
+      }
+    });
 
     res.status(200).json({
       success: true,
-      message: "Rental movement deleted successfully",
+
+      message:
+        "Rental movement deleted successfully.",
     });
+
   } catch (error) {
     handleError(res, error);
+
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 });
 

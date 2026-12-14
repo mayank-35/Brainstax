@@ -1,5 +1,5 @@
-
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useOutletContext } from "react-router-dom";
 import axios from "axios";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -14,18 +14,35 @@ import {
   UserCheck,
   Building2,
   UserPlus,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle,
 } from "lucide-react";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api/contacts`;
+// ========================================
+// API CONFIGURATION
+// ========================================
+
+const BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
+
+const API_URL = `${BASE_URL}/api/contacts`;
 
 const getAuthConfig = () => ({
   headers: {
     Authorization: `Bearer ${
-      localStorage.getItem("token") ||
-      sessionStorage.getItem("token")
+      sessionStorage.getItem("token") ||
+      localStorage.getItem("token")
     }`,
   },
 });
+
+// ========================================
+// DEFAULT FORM
+// ========================================
 
 const emptyForm = {
   name: "",
@@ -40,46 +57,85 @@ const emptyForm = {
 };
 
 const contactId = (id) =>
-  `CT-${id.slice(-6).toUpperCase()}`;
+  `CT-${String(id || "").slice(-6).toUpperCase()}`;
+
+const inputClass =
+  "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700 disabled:bg-gray-100";
 
 export default function Contacts() {
+  const { user } = useOutletContext() || {};
+
+  const isAdmin = user?.role === "Admin";
+
   const [contacts, setContacts] = useState([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
+
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState(emptyForm);
+
+  const [form, setForm] = useState({
+    ...emptyForm,
+  });
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
 
-  // Fetch Contacts from MongoDB
-  async function fetchContacts() {
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
+
+  // ========================================
+  // FETCH CONTACTS
+  // ========================================
+
+  async function fetchContacts(signal) {
     setLoading(true);
     setError("");
 
     try {
-      const response = await axios.get(
-        API_URL,
-        getAuthConfig()
-      );
+      const response = await axios.get(API_URL, {
+        ...getAuthConfig(),
+        signal,
+      });
 
-      setContacts(response.data.contacts);
+      setContacts(
+        Array.isArray(response.data.contacts)
+          ? response.data.contacts
+          : []
+      );
     } catch (err) {
+      if (axios.isCancel(err)) return;
+
+      setContacts([]);
+
       setError(
         err.response?.data?.message ||
-        "Failed to fetch contacts."
+          "Failed to fetch contacts."
       );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
-    fetchContacts();
+    const controller = new AbortController();
+
+    fetchContacts(controller.signal);
+
+    return () => controller.abort();
   }, []);
 
-  // Search and Filter
+  // ========================================
+  // SEARCH AND FILTER
+  // ========================================
+
   const filteredContacts = contacts.filter((contact) => {
     const matchesSearch = [
       contactId(contact._id),
@@ -89,81 +145,226 @@ export default function Contacts() {
       contact.phone,
       contact.city,
       contact.designation,
+      contact.type,
+      contact.status,
     ].some((value) =>
       String(value || "")
         .toLowerCase()
-        .includes(search.toLowerCase())
+        .includes(search.trim().toLowerCase())
     );
+
+    const matchesType =
+      filter === "All" || contact.type === filter;
+
+    const matchesStatus =
+      statusFilter === "All" ||
+      contact.status === statusFilter;
 
     return (
       matchesSearch &&
-      (filter === "All" || contact.type === filter)
+      matchesType &&
+      matchesStatus
     );
   });
 
-  // Open Add Contact Modal
+  // ========================================
+  // ADD CONTACT
+  // ========================================
+
   function addContact() {
+    if (savingRef.current || deletingRef.current) return;
+
     setForm({ ...emptyForm });
     setEditingId(null);
     setError("");
+    setSuccess("");
     setShowModal(true);
   }
 
-  // Open Edit Contact Modal
+  // ========================================
+  // EDIT CONTACT
+  // ========================================
+
   function editContact(contact) {
+    if (savingRef.current || deletingRef.current) return;
+
     setForm({
-      name: contact.name,
-      company: contact.company,
-      email: contact.email,
-      phone: contact.phone,
-      designation: contact.designation,
-      city: contact.city,
+      name: contact.name || "",
+      company: contact.company || "",
+      email: contact.email || "",
+      phone: contact.phone || "",
+      designation: contact.designation || "",
+      city: contact.city || "",
       address: contact.address || "",
-      type: contact.type,
-      status: contact.status,
+      type: contact.type || "Customer",
+      status: contact.status || "Active",
     });
 
     setEditingId(contact._id);
     setError("");
+    setSuccess("");
     setShowModal(true);
   }
 
-  // Delete Contact
-  async function deleteContact(id) {
-    if (!window.confirm("Delete this contact?")) {
+  // ========================================
+  // CLOSE MODAL
+  // ========================================
+
+  function closeModal() {
+    if (savingRef.current) return;
+
+    setShowModal(false);
+    setEditingId(null);
+    setForm({ ...emptyForm });
+    setError("");
+  }
+
+  // ========================================
+  // HANDLE FORM CHANGE
+  // ========================================
+
+  function handleChange(e) {
+    if (savingRef.current) return;
+
+    const { name, value } = e.target;
+
+    setForm((old) => ({
+      ...old,
+      [name]: value,
+    }));
+  }
+
+  // ========================================
+  // DELETE CONTACT
+  // ========================================
+
+  async function deleteContact(contact) {
+    if (
+      deletingRef.current ||
+      savingRef.current ||
+      loading
+    ) {
       return;
     }
 
+    if (
+      !window.confirm(
+        `Are you sure you want to delete ${contact.name}?`
+      )
+    ) {
+      return;
+    }
+
+    deletingRef.current = true;
+
+    setDeletingId(contact._id);
     setError("");
+    setSuccess("");
 
     try {
       await axios.delete(
-        `${API_URL}/${id}`,
+        `${API_URL}/${contact._id}`,
         getAuthConfig()
       );
 
       setContacts((old) =>
-        old.filter((contact) => contact._id !== id)
+        old.filter(
+          (item) => item._id !== contact._id
+        )
       );
+
+      setSuccess("Contact deleted successfully.");
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        "Failed to delete contact."
+          "Failed to delete contact."
       );
+
+      if ([401, 403].includes(err.response?.status)) {
+        setContacts([]);
+      }
+    } finally {
+      deletingRef.current = false;
+      setDeletingId(null);
     }
   }
 
-  // Create or Update Contact
+  // ========================================
+  // CREATE OR UPDATE CONTACT
+  // ========================================
+
   async function saveContact(e) {
     e.preventDefault();
-    setSaving(true);
+
+    if (savingRef.current || deletingRef.current) return;
+
     setError("");
+    setSuccess("");
+
+    const payload = {
+      name: form.name.trim(),
+      company: form.company.trim(),
+      email: form.email.trim().toLowerCase(),
+      phone: form.phone.trim(),
+      designation: form.designation.trim(),
+      city: form.city.trim(),
+      address: form.address.trim(),
+      type: form.type,
+      status: form.status,
+    };
+
+    // Required field validation
+
+    if (
+      !payload.name ||
+      !payload.company ||
+      !payload.email ||
+      !payload.phone ||
+      !payload.designation ||
+      !payload.city
+    ) {
+      setError("Please fill all required fields.");
+      return;
+    }
+
+    // Email validation
+
+    const emailRegex =
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailRegex.test(payload.email)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    // Contact type validation
+
+    if (
+      !["Customer", "Vendor", "Prospect"].includes(
+        payload.type
+      )
+    ) {
+      setError("Invalid contact type.");
+      return;
+    }
+
+    // Contact status validation
+
+    if (
+      !["Active", "Inactive"].includes(payload.status)
+    ) {
+      setError("Invalid contact status.");
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
 
     try {
       if (editingId) {
         const response = await axios.put(
           `${API_URL}/${editingId}`,
-          form,
+          payload,
           getAuthConfig()
         );
 
@@ -174,10 +375,12 @@ export default function Contacts() {
               : contact
           )
         );
+
+        setSuccess("Contact updated successfully.");
       } else {
         const response = await axios.post(
           API_URL,
-          form,
+          payload,
           getAuthConfig()
         );
 
@@ -185,6 +388,8 @@ export default function Contacts() {
           response.data.contact,
           ...old,
         ]);
+
+        setSuccess("Contact created successfully.");
       }
 
       setShowModal(false);
@@ -193,14 +398,25 @@ export default function Contacts() {
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        "Failed to save contact."
+          "Failed to save contact."
       );
+
+      if ([401, 403].includes(err.response?.status)) {
+        setContacts([]);
+        setShowModal(false);
+        setEditingId(null);
+        setForm({ ...emptyForm });
+      }
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
-  // Dynamic Summary Cards
+  // ========================================
+  // SUMMARY CARDS
+  // ========================================
+
   const stats = [
     {
       title: "Total Contacts",
@@ -210,21 +426,21 @@ export default function Contacts() {
     {
       title: "Active Contacts",
       value: contacts.filter(
-        (c) => c.status === "Active"
+        (contact) => contact.status === "Active"
       ).length,
       icon: UserCheck,
     },
     {
       title: "Customers",
       value: contacts.filter(
-        (c) => c.type === "Customer"
+        (contact) => contact.type === "Customer"
       ).length,
       icon: Building2,
     },
     {
       title: "Prospects",
       value: contacts.filter(
-        (c) => c.type === "Prospect"
+        (contact) => contact.type === "Prospect"
       ).length,
       icon: UserPlus,
     },
@@ -241,40 +457,114 @@ export default function Contacts() {
 
         <main className="p-6">
 
-          {/* Page Heading */}
+          {/* PAGE HEADING */}
 
           <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
 
             <div>
-              <h1 className="text-2xl font-semibold">
+
+              <h1 className="text-2xl font-semibold text-gray-800">
                 Contact Book
               </h1>
 
               <p className="text-sm text-gray-500 mt-2">
-                Manage customers, vendors and business contacts.
+                {isAdmin
+                  ? "Manage all organization customers, vendors and business contacts."
+                  : "Manage your customers, vendors and business contacts."}
               </p>
+
             </div>
 
-            <button
-              onClick={addContact}
-              disabled={loading}
-              className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
-            >
-              <Plus size={18} />
-              Add Contact
-            </button>
+            <div className="flex items-center gap-3">
+
+              <button
+                onClick={() => fetchContacts()}
+                disabled={
+                  loading ||
+                  saving ||
+                  Boolean(deletingId)
+                }
+                title="Refresh Contacts"
+                className="flex items-center gap-2 bg-white border border-gray-300 text-gray-700 px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw
+                  size={18}
+                  className={loading ? "animate-spin" : ""}
+                />
+
+                Refresh
+
+              </button>
+
+              <button
+                onClick={addContact}
+                disabled={
+                  loading ||
+                  saving ||
+                  Boolean(deletingId)
+                }
+                className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-900 text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+
+                <Plus size={18} />
+
+                Add Contact
+
+              </button>
+
+            </div>
 
           </div>
 
-          {/* Error Message */}
+          {/* ERROR MESSAGE */}
 
           {error && !showModal && (
-            <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-5">
-              {error}
+            <div className="flex items-center justify-between gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg mb-5">
+
+              <div className="flex items-center gap-2">
+
+                <AlertCircle size={19} />
+
+                <span>{error}</span>
+
+              </div>
+
+              <button
+                onClick={() => setError("")}
+                aria-label="Dismiss error"
+                className="cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+
             </div>
           )}
 
-          {/* Summary Cards */}
+          {/* SUCCESS MESSAGE */}
+
+          {success && (
+            <div className="flex items-center justify-between gap-3 bg-green-50 border border-green-200 text-green-700 p-4 rounded-lg mb-5">
+
+              <div className="flex items-center gap-2">
+
+                <CheckCircle size={19} />
+
+                <span>{success}</span>
+
+              </div>
+
+              <button
+                onClick={() => setSuccess("")}
+                aria-label="Dismiss success message"
+                className="cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+
+            </div>
+          )}
+
+          {/* SUMMARY CARDS */}
 
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
 
@@ -292,13 +582,17 @@ export default function Contacts() {
                   </p>
 
                   <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
+
                     <Icon size={20} />
+
                   </div>
 
                 </div>
 
                 <h2 className="text-3xl font-semibold text-purple-800 mt-3">
+
                   {loading ? "..." : value}
+
                 </h2>
 
               </div>
@@ -307,17 +601,33 @@ export default function Contacts() {
 
           </div>
 
-          {/* Contacts Table */}
+          {/* CONTACTS TABLE */}
 
           <div className="bg-white rounded-xl border border-gray-200">
 
             <div className="flex flex-wrap justify-between items-center gap-4 p-5">
 
-              <h2 className="font-semibold">
-                All Contacts
-              </h2>
+              <div>
+
+                <h2 className="font-semibold text-gray-800">
+
+                  {isAdmin ? "All Contacts" : "My Contacts"}
+
+                </h2>
+
+                <p className="text-xs text-gray-500 mt-1">
+
+                  {isAdmin
+                    ? "Organization contacts"
+                    : "Contacts created by you"}
+
+                </p>
+
+              </div>
 
               <div className="flex flex-wrap gap-3">
+
+                {/* SEARCH */}
 
                 <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2">
 
@@ -337,6 +647,8 @@ export default function Contacts() {
 
                 </div>
 
+                {/* TYPE FILTER */}
+
                 <select
                   value={filter}
                   onChange={(e) =>
@@ -344,15 +656,54 @@ export default function Contacts() {
                   }
                   className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
                 >
-                  <option value="All">All Types</option>
-                  <option>Customer</option>
-                  <option>Vendor</option>
-                  <option>Prospect</option>
+
+                  <option value="All">
+                    All Types
+                  </option>
+
+                  <option value="Customer">
+                    Customer
+                  </option>
+
+                  <option value="Vendor">
+                    Vendor
+                  </option>
+
+                  <option value="Prospect">
+                    Prospect
+                  </option>
+
+                </select>
+
+                {/* STATUS FILTER */}
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value)
+                  }
+                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                >
+
+                  <option value="All">
+                    All Status
+                  </option>
+
+                  <option value="Active">
+                    Active
+                  </option>
+
+                  <option value="Inactive">
+                    Inactive
+                  </option>
+
                 </select>
 
               </div>
 
             </div>
+
+            {/* TABLE */}
 
             <div className="overflow-x-auto">
 
@@ -392,12 +743,38 @@ export default function Contacts() {
                   {loading ? (
 
                     <tr>
+
                       <td
                         colSpan={9}
                         className="text-center p-10 text-purple-700"
                       >
+
                         Loading contacts...
+
                       </td>
+
+                    </tr>
+
+                  ) : filteredContacts.length === 0 ? (
+
+                    <tr>
+
+                      <td
+                        colSpan={9}
+                        className="text-center p-12 text-gray-400"
+                      >
+
+                        <Users
+                          size={38}
+                          className="mx-auto mb-3"
+                        />
+
+                        {error
+                          ? "Unable to display contacts."
+                          : "No contacts found."}
+
+                      </td>
+
                     </tr>
 
                   ) : (
@@ -409,12 +786,18 @@ export default function Contacts() {
                         className="border-b border-gray-100 hover:bg-gray-50"
                       >
 
+                        {/* CONTACT ID */}
+
                         <td
-                          className="px-4 py-4 text-purple-700"
+                          className="px-4 py-4 text-purple-700 font-medium"
                           title={contact._id}
                         >
+
                           {contactId(contact._id)}
+
                         </td>
+
+                        {/* CONTACT NAME */}
 
                         <td className="px-4 py-4">
 
@@ -422,7 +805,7 @@ export default function Contacts() {
 
                             <div className="w-10 h-10 bg-purple-100 text-purple-700 rounded-full flex items-center justify-center font-semibold">
 
-                              {contact.name
+                              {String(contact.name || "")
                                 .split(" ")
                                 .filter(Boolean)
                                 .slice(0, 2)
@@ -434,12 +817,16 @@ export default function Contacts() {
 
                             <div>
 
-                              <p className="font-medium">
+                              <p className="font-medium text-gray-800">
+
                                 {contact.name}
+
                               </p>
 
                               <p className="text-xs text-gray-400 mt-1">
+
                                 {contact.designation}
+
                               </p>
 
                             </div>
@@ -448,66 +835,115 @@ export default function Contacts() {
 
                         </td>
 
+                        {/* COMPANY */}
+
                         <td className="px-4 py-4">
+
                           {contact.company}
+
                         </td>
 
+                        {/* EMAIL */}
+
                         <td className="px-4 py-4">
+
                           {contact.email}
+
                         </td>
 
+                        {/* PHONE */}
+
                         <td className="px-4 py-4">
+
                           {contact.phone}
+
                         </td>
 
+                        {/* CITY */}
+
                         <td className="px-4 py-4">
+
                           {contact.city}
+
                         </td>
+
+                        {/* CONTACT TYPE */}
 
                         <td className="px-4 py-4">
 
-                          <span className="bg-purple-100 text-purple-700 px-3 py-1 rounded-full text-xs">
+                          <span className="bg-purple-100 text-purple-700 px-3 py-1 rounded-full text-xs font-medium">
+
                             {contact.type}
+
                           </span>
 
                         </td>
 
+                        {/* CONTACT STATUS */}
+
                         <td className="px-4 py-4">
 
                           <span
-                            className={`px-3 py-1 rounded-full text-xs ${
+                            className={`px-3 py-1 rounded-full text-xs font-medium ${
                               contact.status === "Active"
                                 ? "bg-green-100 text-green-700"
                                 : "bg-red-100 text-red-700"
                             }`}
                           >
+
                             {contact.status}
+
                           </span>
 
                         </td>
 
+                        {/* ACTIONS */}
+
                         <td className="px-4 py-4">
 
-                          <div className="flex gap-3">
+                          <div className="flex items-center gap-3">
 
                             <button
                               onClick={() =>
                                 editContact(contact)
                               }
-                              className="text-purple-700 cursor-pointer"
+                              disabled={
+                                saving ||
+                                Boolean(deletingId)
+                              }
+                              className="text-purple-700 hover:text-purple-900 cursor-pointer disabled:opacity-50"
                               title="Edit Contact"
                             >
+
                               <Pencil size={17} />
+
                             </button>
 
                             <button
                               onClick={() =>
-                                deleteContact(contact._id)
+                                deleteContact(contact)
                               }
-                              className="text-red-500 cursor-pointer"
+                              disabled={
+                                saving ||
+                                Boolean(deletingId)
+                              }
+                              className="text-red-500 hover:text-red-700 cursor-pointer disabled:opacity-50"
                               title="Delete Contact"
                             >
-                              <Trash2 size={17} />
+
+                              {deletingId === contact._id ? (
+
+                                <RefreshCw
+                                  size={17}
+                                  className="animate-spin"
+                                />
+
+                              ) : (
+
+                                <Trash2 size={17} />
+
+                              )}
+
                             </button>
 
                           </div>
@@ -520,32 +956,19 @@ export default function Contacts() {
 
                   )}
 
-                  {!loading &&
-                    !error &&
-                    filteredContacts.length === 0 && (
-
-                    <tr>
-
-                      <td
-                        colSpan={9}
-                        className="text-center p-10 text-gray-400"
-                      >
-                        No contacts found.
-                      </td>
-
-                    </tr>
-
-                  )}
-
                 </tbody>
 
               </table>
 
             </div>
 
-            <div className="p-4 text-sm text-gray-500">
+            {/* TABLE FOOTER */}
+
+            <div className="border-t border-gray-100 p-4 text-sm text-gray-500">
+
               Showing {filteredContacts.length} of{" "}
               {contacts.length} contacts
+
             </div>
 
           </div>
@@ -554,7 +977,9 @@ export default function Contacts() {
 
       </div>
 
-      {/* Add / Edit Contact Modal */}
+      {/* ======================================== */}
+      {/* ADD / EDIT CONTACT MODAL */}
+      {/* ======================================== */}
 
       {showModal && (
 
@@ -562,35 +987,68 @@ export default function Contacts() {
 
           <div className="bg-white rounded-xl w-full max-w-xl p-6 max-h-[90vh] overflow-y-auto">
 
+            {/* MODAL HEADER */}
+
             <div className="flex justify-between items-center mb-6">
 
-              <h2 className="text-xl font-semibold">
-                {editingId
-                  ? "Edit Contact"
-                  : "Add New Contact"}
-              </h2>
+              <div>
+
+                <h2 className="text-xl font-semibold text-gray-800">
+
+                  {editingId
+                    ? "Edit Contact"
+                    : "Add New Contact"}
+
+                </h2>
+
+                <p className="text-sm text-gray-500 mt-1">
+
+                  {editingId
+                    ? "Update contact information."
+                    : "Enter the new contact details."}
+
+                </p>
+
+              </div>
 
               <button
-                onClick={() => setShowModal(false)}
+                onClick={closeModal}
                 disabled={saving}
                 aria-label="Close"
-                className="cursor-pointer"
+                className="text-gray-500 hover:text-gray-800 cursor-pointer disabled:opacity-50"
               >
+
                 <X size={22} />
+
               </button>
 
             </div>
 
+            {/* FORM ERROR */}
+
             {error && (
-              <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-4 text-sm">
+
+              <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 p-3 rounded-lg mb-4 text-sm">
+
+                <AlertCircle
+                  size={18}
+                  className="shrink-0"
+                />
+
                 {error}
+
               </div>
+
             )}
+
+            {/* CONTACT FORM */}
 
             <form
               onSubmit={saveContact}
               className="space-y-4"
             >
+
+              {/* REQUIRED FIELDS */}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
@@ -605,21 +1063,24 @@ export default function Contacts() {
 
                   <div key={key}>
 
-                    <label className="block text-sm font-medium mb-2">
-                      {label}
+                    <label
+                      htmlFor={`contact-${key}`}
+                      className="block text-sm font-medium mb-2"
+                    >
+
+                      {label} *
+
                     </label>
 
                     <input
+                      id={`contact-${key}`}
+                      name={key}
                       type={type}
                       required
+                      disabled={saving}
                       value={form[key]}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          [key]: e.target.value,
-                        })
-                      }
-                      className="w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700"
+                      onChange={handleChange}
+                      className={inputClass}
                     />
 
                   </div>
@@ -628,96 +1089,140 @@ export default function Contacts() {
 
               </div>
 
+              {/* ADDRESS */}
+
               <div>
 
-                <label className="block text-sm font-medium mb-2">
+                <label
+                  htmlFor="contact-address"
+                  className="block text-sm font-medium mb-2"
+                >
+
                   Address
+
                 </label>
 
                 <textarea
+                  id="contact-address"
+                  name="address"
                   rows={3}
+                  disabled={saving}
                   value={form.address}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      address: e.target.value,
-                    })
-                  }
-                  className="w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700"
+                  onChange={handleChange}
+                  className={inputClass}
+                  placeholder="Enter contact address"
                 />
 
               </div>
+
+              {/* TYPE AND STATUS */}
 
               <div className="grid grid-cols-2 gap-4">
 
                 <div>
 
-                  <label className="block text-sm font-medium mb-2">
+                  <label
+                    htmlFor="contact-type"
+                    className="block text-sm font-medium mb-2"
+                  >
+
                     Contact Type
+
                   </label>
 
                   <select
+                    id="contact-type"
+                    name="type"
                     value={form.type}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        type: e.target.value,
-                      })
-                    }
-                    className="w-full border border-gray-300 rounded-lg p-3"
+                    disabled={saving}
+                    onChange={handleChange}
+                    className={inputClass}
                   >
-                    <option>Customer</option>
-                    <option>Vendor</option>
-                    <option>Prospect</option>
+
+                    <option value="Customer">
+                      Customer
+                    </option>
+
+                    <option value="Vendor">
+                      Vendor
+                    </option>
+
+                    <option value="Prospect">
+                      Prospect
+                    </option>
+
                   </select>
 
                 </div>
 
                 <div>
 
-                  <label className="block text-sm font-medium mb-2">
+                  <label
+                    htmlFor="contact-status"
+                    className="block text-sm font-medium mb-2"
+                  >
+
                     Status
+
                   </label>
 
                   <select
+                    id="contact-status"
+                    name="status"
                     value={form.status}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        status: e.target.value,
-                      })
-                    }
-                    className="w-full border border-gray-300 rounded-lg p-3"
+                    disabled={saving}
+                    onChange={handleChange}
+                    className={inputClass}
                   >
-                    <option>Active</option>
-                    <option>Inactive</option>
+
+                    <option value="Active">
+                      Active
+                    </option>
+
+                    <option value="Inactive">
+                      Inactive
+                    </option>
+
                   </select>
 
                 </div>
 
               </div>
+
+              {/* FORM BUTTONS */}
 
               <div className="flex justify-end gap-3 pt-4">
 
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => setShowModal(false)}
-                  className="border border-gray-300 px-5 py-2 rounded-lg cursor-pointer"
+                  onClick={closeModal}
+                  className="border border-gray-300 px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
                 >
+
                   Cancel
+
                 </button>
 
                 <button
                   type="submit"
                   disabled={saving}
-                  className="bg-[#700ba8] text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-900 text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
                 >
+
+                  {saving && (
+                    <RefreshCw
+                      size={16}
+                      className="animate-spin"
+                    />
+                  )}
+
                   {saving
                     ? "Saving..."
                     : editingId
                     ? "Update Contact"
                     : "Save Contact"}
+
                 </button>
 
               </div>

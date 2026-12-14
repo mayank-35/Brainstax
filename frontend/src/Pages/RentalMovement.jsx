@@ -1,5 +1,5 @@
-
 import { useState, useEffect } from "react";
+import { useOutletContext } from "react-router-dom";
 import axios from "axios";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -14,19 +14,24 @@ import {
   Package,
   CheckCircle,
   Clock,
+  Lock,
 } from "lucide-react";
 
-const API_URL =
-  `${import.meta.env.VITE_API_URL}/api/rental-movements`;
+const BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
 
-const RENTAL_API =
-  `${import.meta.env.VITE_API_URL}/api/rental-orders`;
+const API_URL = `${BASE_URL}/api/rental-movements`;
+const RENTAL_API = `${BASE_URL}/api/rental-orders`;
 
 const getAuthConfig = () => ({
   headers: {
     Authorization: `Bearer ${
-      localStorage.getItem("token") ||
-      sessionStorage.getItem("token")
+      sessionStorage.getItem("token") ||
+      localStorage.getItem("token")
     }`,
   },
 });
@@ -68,23 +73,36 @@ const statusColors = {
 };
 
 const inputClass =
-  "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700";
+  "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700 disabled:bg-gray-100 disabled:cursor-not-allowed";
 
 export default function RentalMovement() {
+  const { user } = useOutletContext() || {};
+
+  const isAdmin = user?.role === "Admin";
+
   const [movements, setMovements] = useState([]);
   const [rentalOrders, setRentalOrders] = useState([]);
+
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
+
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
+
   const [form, setForm] = useState({ ...emptyForm });
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+
   const [error, setError] = useState("");
   const [ordersError, setOrdersError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Fetch Rental Movements
+  // ========================================
+  // FETCH RENTAL MOVEMENTS
+  // ========================================
+
   async function fetchMovements() {
     setLoading(true);
     setError("");
@@ -97,16 +115,21 @@ export default function RentalMovement() {
 
       setMovements(response.data.movements || []);
     } catch (err) {
+      setMovements([]);
+
       setError(
         err.response?.data?.message ||
-        "Failed to fetch rental movements."
+          "Failed to fetch rental movements."
       );
     } finally {
       setLoading(false);
     }
   }
 
-  // Fetch Rental Orders
+  // ========================================
+  // FETCH RENTAL ORDERS
+  // ========================================
+
   async function fetchRentalOrders() {
     setOrdersError("");
 
@@ -119,9 +142,10 @@ export default function RentalMovement() {
       setRentalOrders(response.data.orders || []);
     } catch (err) {
       setRentalOrders([]);
+
       setOrdersError(
         err.response?.data?.message ||
-        "Failed to fetch rental orders."
+          "Failed to fetch rental orders."
       );
     }
   }
@@ -131,11 +155,16 @@ export default function RentalMovement() {
     fetchRentalOrders();
   }, []);
 
-  // Available Rental Orders
+  // ========================================
+  // AVAILABLE RENTAL ORDERS
+  // ========================================
+
   const availableOrders = rentalOrders.filter((order) => {
     if (
       order.status === "Cancelled" ||
-      order.status === "Returned"
+      order.status === "Returned" ||
+      order.hasMovement === true ||
+      order.movementId
     ) {
       return false;
     }
@@ -146,7 +175,10 @@ export default function RentalMovement() {
     );
   });
 
-  // Automatically fill selected Rental Order details
+  // ========================================
+  // SELECT RENTAL ORDER
+  // ========================================
+
   function selectRentalOrder(id) {
     const order = availableOrders.find(
       (item) => item._id === id
@@ -157,22 +189,29 @@ export default function RentalMovement() {
       return;
     }
 
-    setForm((old) => ({
-      ...old,
+    setForm({
+      ...emptyForm,
+
       rentalId: order._id,
+
       customer: order.customer,
+
       product: order.product,
+
       quantity: order.quantity,
+
       dispatchDate: formatDate(order.startDate),
+
       expectedReturn: formatDate(order.endDate),
-      deliveryDate: "",
-      actualReturn: "",
-    }));
+    });
 
     setError("");
   }
 
-  // Search and Filter
+  // ========================================
+  // SEARCH AND FILTER
+  // ========================================
+
   const filteredMovements = movements.filter((item) => {
     const matchesSearch = [
       item._id,
@@ -184,7 +223,7 @@ export default function RentalMovement() {
     ].some((value) =>
       String(value || "")
         .toLowerCase()
-        .includes(search.toLowerCase())
+        .includes(search.trim().toLowerCase())
     );
 
     return (
@@ -193,7 +232,24 @@ export default function RentalMovement() {
     );
   });
 
+  // ========================================
+  // ORIGINAL MOVEMENT
+  // ========================================
+
+  const originalMovement = movements.find(
+    (item) => item._id === editingId
+  );
+
+  const isReturned =
+    originalMovement?.status === "Returned";
+
+  // ========================================
+  // ADD MOVEMENT
+  // ========================================
+
   async function addMovement() {
+    if (loading || saving) return;
+
     setForm({ ...emptyForm });
     setEditingId(null);
     setError("");
@@ -203,6 +259,10 @@ export default function RentalMovement() {
 
     setShowModal(true);
   }
+
+  // ========================================
+  // EDIT MOVEMENT
+  // ========================================
 
   function editMovement(item) {
     if (!isValidRentalId(item.rentalId)) {
@@ -231,6 +291,10 @@ export default function RentalMovement() {
     setShowModal(true);
   }
 
+  // ========================================
+  // CLOSE MODAL
+  // ========================================
+
   function closeModal() {
     if (saving) return;
 
@@ -240,18 +304,41 @@ export default function RentalMovement() {
     setError("");
   }
 
-  // Delete Rental Movement
+  // ========================================
+  // DELETE RENTAL MOVEMENT
+  // ========================================
+
   async function deleteMovement(id) {
+    if (deletingId) return;
+
+    setError("");
+    setSuccess("");
+
+    const movement = movements.find(
+      (item) => item._id === id
+    );
+
+    if (!movement) {
+      setError("Rental movement not found.");
+      return;
+    }
+
+    if (movement.status !== "Pending") {
+      setError(
+        "Only pending rental movements can be deleted."
+      );
+      return;
+    }
+
     if (
       !window.confirm(
-        "Delete this rental movement? Rental order status will remain unchanged."
+        "Are you sure you want to delete this pending rental movement?"
       )
     ) {
       return;
     }
 
-    setError("");
-    setSuccess("");
+    setDeletingId(id);
 
     try {
       await axios.delete(
@@ -263,20 +350,30 @@ export default function RentalMovement() {
         old.filter((item) => item._id !== id)
       );
 
-      setSuccess("Rental movement deleted successfully.");
+      setSuccess(
+        "Rental movement deleted successfully."
+      );
 
       await fetchRentalOrders();
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        "Failed to delete rental movement."
+          "Failed to delete rental movement."
       );
+    } finally {
+      setDeletingId(null);
     }
   }
 
-  // Create or Update Rental Movement
+  // ========================================
+  // CREATE OR UPDATE MOVEMENT
+  // ========================================
+
   async function saveMovement(e) {
     e.preventDefault();
+
+    if (saving) return;
+
     setError("");
     setSuccess("");
 
@@ -291,7 +388,49 @@ export default function RentalMovement() {
         (order) => order._id === form.rentalId
       )
     ) {
-      setError("This rental order is no longer available.");
+      setError(
+        "This rental order is no longer available."
+      );
+      return;
+    }
+
+    if (editingId && !originalMovement) {
+      setError(
+        "Movement not found. Please refresh the page."
+      );
+      return;
+    }
+
+    if (
+      editingId &&
+      String(form.rentalId) !==
+        String(originalMovement.rentalId)
+    ) {
+      setError(
+        "Linked rental order cannot be changed."
+      );
+      return;
+    }
+
+    if (
+      isReturned &&
+      form.status !== "Returned"
+    ) {
+      setError(
+        "A returned movement cannot be reopened."
+      );
+      return;
+    }
+
+    if (!form.dispatchDate) {
+      setError("Please enter the dispatch date.");
+      return;
+    }
+
+    if (!form.expectedReturn) {
+      setError(
+        "Expected return date is missing from the rental order."
+      );
       return;
     }
 
@@ -327,7 +466,9 @@ export default function RentalMovement() {
       form.status === "Returned" &&
       !form.actualReturn
     ) {
-      setError("Please enter the actual return date.");
+      setError(
+        "Please enter the actual return date."
+      );
       return;
     }
 
@@ -339,14 +480,40 @@ export default function RentalMovement() {
       return;
     }
 
+    if (
+      !Object.keys(statusColors).includes(form.status)
+    ) {
+      setError("Invalid movement status.");
+      return;
+    }
+
+    if (
+      ![
+        "Good",
+        "Fair",
+        "Damaged",
+        "Needs Maintenance",
+      ].includes(form.condition)
+    ) {
+      setError("Invalid equipment condition.");
+      return;
+    }
+
     setSaving(true);
+
+    // Send only allowed movement fields
 
     const newMovement = {
       rentalId: form.rentalId,
+
       dispatchDate: form.dispatchDate,
+
       deliveryDate: form.deliveryDate || null,
+
       actualReturn: form.actualReturn || null,
+
       condition: form.condition,
+
       status: form.status,
     };
 
@@ -394,19 +561,16 @@ export default function RentalMovement() {
     } catch (err) {
       setError(
         err.response?.data?.message ||
-        "Failed to save rental movement."
+          "Failed to save rental movement."
       );
     } finally {
       setSaving(false);
     }
   }
 
-  const originalMovement = movements.find(
-    (item) => item._id === editingId
-  );
-
-  const isReturned =
-    originalMovement?.status === "Returned";
+  // ========================================
+  // SUMMARY CARDS
+  // ========================================
 
   const stats = [
     {
@@ -446,13 +610,14 @@ export default function RentalMovement() {
 
         <Navbar />
 
-        <main className="p-6">
+        <main className="p-4 md:p-6">
 
-          {/* Page Heading */}
+          {/* PAGE HEADING */}
 
           <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
 
             <div>
+
               <h1 className="text-2xl font-semibold">
                 Rental Movement
               </h1>
@@ -460,87 +625,117 @@ export default function RentalMovement() {
               <p className="text-sm text-gray-500 mt-2">
                 Track equipment dispatch, delivery and returns.
               </p>
+
             </div>
 
             <button
+              type="button"
               onClick={addMovement}
               disabled={loading || saving}
               className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
             >
+
               <Plus size={18} />
+
               Add Movement
+
             </button>
 
           </div>
 
-          {/* Error Message */}
+          {/* ERROR MESSAGE */}
 
           {error && !showModal && (
+
             <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-5">
+
               {error}
+
             </div>
+
           )}
 
-          {/* Success Message */}
+          {/* SUCCESS MESSAGE */}
 
           {success && (
+
             <div className="bg-green-50 border border-green-200 text-green-700 p-3 rounded-lg mb-5">
+
               {success}
+
             </div>
+
           )}
 
-          {/* Legacy Record Warning */}
+          {/* LEGACY RECORD WARNING */}
 
           {movements.some(
             (item) => !isValidRentalId(item.rentalId)
           ) && (
+
             <div className="bg-yellow-50 border border-yellow-200 text-yellow-700 p-3 rounded-lg mb-5 text-sm">
-              Some old movements are not linked to rental orders.
-              These records cannot be edited until migrated.
+
+              Some old movements are not linked to rental
+              orders. These records cannot be edited until
+              migrated.
+
             </div>
+
           )}
 
-          {/* Summary Cards */}
+          {/* SUMMARY CARDS */}
 
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
 
-            {stats.map(({ title, value, icon: Icon }) => (
+            {stats.map(
+              ({ title, value, icon: Icon }) => (
 
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
+                <div
+                  key={title}
+                  className="bg-white border border-gray-200 rounded-xl p-5"
+                >
 
-                <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center">
 
-                  <p className="text-sm text-gray-500">
-                    {title}
-                  </p>
+                    <p className="text-sm text-gray-500">
 
-                  <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
-                    <Icon size={20} />
+                      {title}
+
+                    </p>
+
+                    <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
+
+                      <Icon size={20} />
+
+                    </div>
+
                   </div>
+
+                  <h2 className="text-3xl font-semibold text-purple-800 mt-3">
+
+                    {loading ? "..." : value}
+
+                  </h2>
 
                 </div>
 
-                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
-                  {loading ? "..." : value}
-                </h2>
-
-              </div>
-
-            ))}
+              )
+            )}
 
           </div>
 
-          {/* Movement Table */}
+          {/* MOVEMENT TABLE */}
 
           <div className="bg-white rounded-xl border border-gray-200">
 
             <div className="flex flex-wrap justify-between items-center gap-4 p-5">
 
               <h2 className="font-semibold">
-                All Rental Movements
+
+                {isAdmin
+                  ? "All Rental Movements"
+                  : "My Rental Movements"}
+
               </h2>
 
               <div className="flex flex-wrap gap-3">
@@ -570,17 +765,28 @@ export default function RentalMovement() {
                   }
                   className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
                 >
+
                   <option value="All">
+
                     All Status
+
                   </option>
 
                   {Object.keys(statusColors).map(
                     (status) => (
-                      <option key={status}>
+
+                      <option
+                        key={status}
+                        value={status}
+                      >
+
                         {status}
+
                       </option>
+
                     )
                   )}
+
                 </select>
 
               </div>
@@ -614,7 +820,9 @@ export default function RentalMovement() {
                         key={heading}
                         className="px-4 py-4 font-medium"
                       >
+
                         {heading}
+
                       </th>
 
                     ))}
@@ -628,12 +836,16 @@ export default function RentalMovement() {
                   {loading ? (
 
                     <tr>
+
                       <td
                         colSpan={12}
                         className="text-center p-10 text-purple-700"
                       >
+
                         Loading rental movements...
+
                       </td>
+
                     </tr>
 
                   ) : (
@@ -649,48 +861,78 @@ export default function RentalMovement() {
                           className="px-4 py-4 text-purple-700 font-medium"
                           title={item._id}
                         >
+
                           {movementId(item._id)}
+
                         </td>
 
                         <td
                           className="px-4 py-4 text-purple-700 font-medium"
                           title={item.rentalId}
                         >
+
                           {rentalOrderId(item.rentalId)}
 
-                          {!isValidRentalId(item.rentalId) && (
+                          {!isValidRentalId(
+                            item.rentalId
+                          ) && (
+
                             <span className="block text-xs text-yellow-600">
+
                               Legacy record
+
                             </span>
+
                           )}
+
                         </td>
 
                         <td className="px-4 py-4 font-medium">
+
                           {item.customer}
+
                         </td>
 
                         <td className="px-4 py-4">
+
                           {item.product}
+
                         </td>
 
                         <td className="px-4 py-4">
+
                           {item.quantity}
+
                         </td>
 
                         <td className="px-4 py-4">
+
                           {formatDate(item.dispatchDate)}
+
                         </td>
 
                         <td className="px-4 py-4">
-                          {formatDate(item.deliveryDate) || "-"}
+
+                          {formatDate(
+                            item.deliveryDate
+                          ) || "-"}
+
                         </td>
 
                         <td className="px-4 py-4">
-                          {formatDate(item.expectedReturn)}
+
+                          {formatDate(
+                            item.expectedReturn
+                          )}
+
                         </td>
 
                         <td className="px-4 py-4">
-                          {formatDate(item.actualReturn) || "-"}
+
+                          {formatDate(
+                            item.actualReturn
+                          ) || "-"}
+
                         </td>
 
                         <td className="px-4 py-4">
@@ -699,12 +941,15 @@ export default function RentalMovement() {
                             className={`px-3 py-1 rounded-full text-xs ${
                               item.condition === "Good"
                                 ? "bg-green-100 text-green-700"
-                                : item.condition === "Damaged"
+                                : item.condition ===
+                                  "Damaged"
                                 ? "bg-red-100 text-red-700"
                                 : "bg-yellow-100 text-yellow-700"
                             }`}
                           >
+
                             {item.condition}
+
                           </span>
 
                         </td>
@@ -717,41 +962,74 @@ export default function RentalMovement() {
                               "bg-gray-100 text-gray-700"
                             }`}
                           >
+
                             {item.status}
+
                           </span>
 
                         </td>
 
                         <td className="px-4 py-4">
 
-                          <div className="flex gap-3">
+                          <div className="flex items-center gap-3">
+
+                            {/* EDIT BUTTON */}
 
                             <button
+                              type="button"
                               onClick={() =>
                                 editMovement(item)
                               }
                               disabled={
-                                !isValidRentalId(item.rentalId)
+                                !isValidRentalId(
+                                  item.rentalId
+                                ) ||
+                                deletingId === item._id
                               }
                               className="text-purple-700 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                               title={
-                                isValidRentalId(item.rentalId)
+                                isValidRentalId(
+                                  item.rentalId
+                                )
                                   ? "Edit Movement"
                                   : "Legacy record requires migration"
                               }
                             >
+
                               <Pencil size={17} />
+
                             </button>
 
-                            <button
-                              onClick={() =>
-                                deleteMovement(item._id)
-                              }
-                              className="text-red-500 cursor-pointer"
-                              title="Delete Movement"
-                            >
-                              <Trash2 size={17} />
-                            </button>
+                            {/* DELETE ONLY PENDING */}
+
+                            {item.status === "Pending" ? (
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  deleteMovement(item._id)
+                                }
+                                disabled={!!deletingId}
+                                className="text-red-500 cursor-pointer disabled:opacity-30"
+                                title="Delete Pending Movement"
+                              >
+
+                                <Trash2 size={17} />
+
+                              </button>
+
+                            ) : (
+
+                              <span
+                                className="text-gray-400"
+                                title="Only pending movements can be deleted"
+                              >
+
+                                <Lock size={16} />
+
+                              </span>
+
+                            )}
 
                           </div>
 
@@ -764,20 +1042,23 @@ export default function RentalMovement() {
                   )}
 
                   {!loading &&
+                    !error &&
                     filteredMovements.length === 0 && (
 
-                    <tr>
+                      <tr>
 
-                      <td
-                        colSpan={12}
-                        className="text-center p-10 text-gray-400"
-                      >
-                        No rental movements found.
-                      </td>
+                        <td
+                          colSpan={12}
+                          className="text-center p-10 text-gray-400"
+                        >
 
-                    </tr>
+                          No rental movements found.
 
-                  )}
+                        </td>
+
+                      </tr>
+
+                    )}
 
                 </tbody>
 
@@ -786,8 +1067,10 @@ export default function RentalMovement() {
             </div>
 
             <div className="p-4 text-sm text-gray-500">
+
               Showing {filteredMovements.length} of{" "}
               {movements.length} movements
+
             </div>
 
           </div>
@@ -796,7 +1079,7 @@ export default function RentalMovement() {
 
       </div>
 
-      {/* Add / Edit Movement Modal */}
+      {/* ADD / EDIT MOVEMENT MODAL */}
 
       {showModal && (
 
@@ -807,32 +1090,66 @@ export default function RentalMovement() {
             <div className="flex justify-between items-center mb-6">
 
               <h2 className="text-xl font-semibold">
+
                 {editingId
                   ? "Edit Rental Movement"
                   : "Add Rental Movement"}
+
               </h2>
 
               <button
+                type="button"
                 onClick={closeModal}
                 disabled={saving}
                 aria-label="Close"
                 className="cursor-pointer"
               >
+
                 <X size={22} />
+
               </button>
 
             </div>
 
             {error && (
+
               <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-4 text-sm">
+
                 {error}
+
               </div>
+
             )}
 
             {!editingId && ordersError && (
+
               <div className="bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg mb-4 text-sm">
+
                 {ordersError}
+
               </div>
+
+            )}
+
+            {isReturned && (
+
+              <div className="bg-yellow-50 border border-yellow-200 text-yellow-700 rounded-lg p-3 mb-4 flex items-start gap-2 text-sm">
+
+                <Lock
+                  size={18}
+                  className="shrink-0 mt-0.5"
+                />
+
+                <span>
+
+                  This movement has already been returned.
+                  Its status cannot be changed or reopened.
+                  It cannot be deleted.
+
+                </span>
+
+              </div>
+
             )}
 
             <form
@@ -840,18 +1157,22 @@ export default function RentalMovement() {
               className="space-y-4"
             >
 
-              {/* Rental Order Selection */}
+              {/* RENTAL ORDER SELECTION */}
 
               <div>
 
                 <label className="block text-sm font-medium mb-2">
+
                   Select Rental Order
+
                 </label>
 
                 {editingId ? (
 
                   <input
-                    value={`${rentalOrderId(form.rentalId)} - ${form.customer}`}
+                    value={`${rentalOrderId(
+                      form.rentalId
+                    )} - ${form.customer}`}
                     readOnly
                     className={`${inputClass} bg-gray-100 cursor-not-allowed`}
                   />
@@ -860,6 +1181,7 @@ export default function RentalMovement() {
 
                   <select
                     required
+                    disabled={saving}
                     value={form.rentalId}
                     onChange={(e) =>
                       selectRentalOrder(e.target.value)
@@ -868,7 +1190,9 @@ export default function RentalMovement() {
                   >
 
                     <option value="">
+
                       Select a rental order
+
                     </option>
 
                     {availableOrders.map((order) => (
@@ -877,8 +1201,10 @@ export default function RentalMovement() {
                         key={order._id}
                         value={order._id}
                       >
+
                         {rentalOrderId(order._id)} -{" "}
                         {order.customer} - {order.product}
+
                       </option>
 
                     ))}
@@ -891,26 +1217,40 @@ export default function RentalMovement() {
                   !ordersError &&
                   availableOrders.length === 0 && (
 
-                  <p className="text-xs text-orange-600 mt-2">
-                    No available rental orders. Create a new
-                    rental order first.
-                  </p>
+                    <p className="text-xs text-orange-600 mt-2">
 
-                )}
+                      No available rental orders. Create a
+                      new rental order first.
+
+                    </p>
+
+                  )}
 
               </div>
 
               {form.rentalId && (
 
-                <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-sm text-purple-700">
-                  Customer, equipment, quantity and expected
-                  return date are automatically filled from
-                  the selected rental order.
+                <div className="bg-purple-50 border border-purple-200 rounded-lg p-3 text-sm text-purple-700 flex items-start gap-2">
+
+                  <Lock
+                    size={17}
+                    className="shrink-0 mt-0.5"
+                  />
+
+                  <span>
+
+                    Customer, equipment, quantity and
+                    expected return date are automatically
+                    filled from the selected rental order
+                    and cannot be changed here.
+
+                  </span>
+
                 </div>
 
               )}
 
-              {/* Auto-filled Fields */}
+              {/* PROTECTED AUTO-FILLED FIELDS */}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
@@ -918,13 +1258,19 @@ export default function RentalMovement() {
                   ["customer", "Customer Name", "text"],
                   ["product", "Equipment Name", "text"],
                   ["quantity", "Quantity", "number"],
-                  ["expectedReturn", "Expected Return", "date"],
+                  [
+                    "expectedReturn",
+                    "Expected Return",
+                    "date",
+                  ],
                 ].map(([key, label, type]) => (
 
                   <div key={key}>
 
                     <label className="block text-sm font-medium mb-2">
+
                       {label}
+
                     </label>
 
                     <input
@@ -940,7 +1286,7 @@ export default function RentalMovement() {
 
               </div>
 
-              {/* Movement Dates */}
+              {/* MOVEMENT DATES */}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
@@ -953,11 +1299,14 @@ export default function RentalMovement() {
                   <div key={key}>
 
                     <label className="block text-sm font-medium mb-2">
+
                       {label}
+
                     </label>
 
                     <input
                       type="date"
+                      disabled={saving}
                       required={
                         key === "dispatchDate" ||
                         (
@@ -979,7 +1328,8 @@ export default function RentalMovement() {
                       }
                       max={
                         key === "dispatchDate"
-                          ? form.expectedReturn || undefined
+                          ? form.expectedReturn ||
+                            undefined
                           : undefined
                       }
                       value={form[key]}
@@ -998,18 +1348,21 @@ export default function RentalMovement() {
 
               </div>
 
-              {/* Condition and Status */}
+              {/* CONDITION AND STATUS */}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                 <div>
 
                   <label className="block text-sm font-medium mb-2">
+
                     Equipment Condition
+
                   </label>
 
                   <select
                     value={form.condition}
+                    disabled={saving}
                     onChange={(e) =>
                       setForm((old) => ({
                         ...old,
@@ -1018,10 +1371,15 @@ export default function RentalMovement() {
                     }
                     className={inputClass}
                   >
+
                     <option>Good</option>
+
                     <option>Fair</option>
+
                     <option>Damaged</option>
+
                     <option>Needs Maintenance</option>
+
                   </select>
 
                 </div>
@@ -1029,26 +1387,33 @@ export default function RentalMovement() {
                 <div>
 
                   <label className="block text-sm font-medium mb-2">
+
                     Movement Status
+
                   </label>
 
                   <select
                     value={form.status}
-                    disabled={isReturned}
+                    disabled={isReturned || saving}
                     onChange={(e) =>
                       setForm((old) => ({
                         ...old,
                         status: e.target.value,
                       }))
                     }
-                    className={`${inputClass} disabled:bg-gray-100`}
+                    className={inputClass}
                   >
 
                     {Object.keys(statusColors).map(
                       (status) => (
 
-                        <option key={status}>
+                        <option
+                          key={status}
+                          value={status}
+                        >
+
                           {status}
+
                         </option>
 
                       )
@@ -1056,21 +1421,61 @@ export default function RentalMovement() {
 
                   </select>
 
+                  {isReturned && (
+
+                    <p className="text-xs text-gray-500 mt-2">
+
+                      Returned status is locked.
+
+                    </p>
+
+                  )}
+
                 </div>
 
               </div>
 
+              {/* STATUS SYNCHRONIZATION NOTICE */}
+
               {form.status === "Returned" && (
 
                 <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-green-700">
-                  Saving this movement as Returned will also
-                  update the linked Rental Order status to
-                  Returned.
+
+                  Saving this movement as Returned will
+                  also update the linked Rental Order
+                  status to Returned.
+
                 </div>
 
               )}
 
-              {/* Modal Buttons */}
+              {[
+                "Dispatched",
+                "In Transit",
+                "Delivered",
+              ].includes(form.status) && (
+
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-700">
+
+                  Saving this movement will update the
+                  linked Rental Order status to Active.
+
+                </div>
+
+              )}
+
+              {form.status === "Overdue" && (
+
+                <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm text-orange-700">
+
+                  The linked Rental Order will also be
+                  marked as Overdue.
+
+                </div>
+
+              )}
+
+              {/* MODAL BUTTONS */}
 
               <div className="flex justify-end gap-3 pt-4">
 
@@ -1080,7 +1485,9 @@ export default function RentalMovement() {
                   onClick={closeModal}
                   className="border border-gray-300 px-5 py-2 rounded-lg cursor-pointer"
                 >
+
                   Cancel
+
                 </button>
 
                 <button
@@ -1090,13 +1497,15 @@ export default function RentalMovement() {
                     !form.rentalId ||
                     (!editingId && !!ordersError)
                   }
-                  className="bg-[#700ba8] text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="bg-[#700ba8] text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
+
                   {saving
                     ? "Saving..."
                     : editingId
                     ? "Update Movement"
                     : "Save Movement"}
+
                 </button>
 
               </div>

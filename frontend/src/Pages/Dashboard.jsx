@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -11,6 +10,14 @@ import {
   Plus,
   Trophy,
   RefreshCw,
+  Wallet,
+  Receipt,
+  RotateCcw,
+  IndianRupee,
+  Clock,
+  CheckCircle,
+  XCircle,
+  ShoppingCart,
 } from "lucide-react";
 
 import {
@@ -27,7 +34,11 @@ import {
   Cell,
 } from "recharts";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api/dashboard`;
+const BASE_URL = (import.meta.env.VITE_API_URL || "")
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
+
+const API_URL = `${BASE_URL}/api/dashboard`;
 
 const colors = [
   "#4164dc",
@@ -83,6 +94,10 @@ function percentageData(items) {
   }));
 }
 
+// ========================================
+// COMMON DASHBOARD COMPONENTS
+// ========================================
+
 function Card({ title, children }) {
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-5">
@@ -98,6 +113,7 @@ function Card({ title, children }) {
       </div>
 
       {children}
+
     </div>
   );
 }
@@ -110,15 +126,113 @@ function EmptyData() {
   );
 }
 
+// Financial metric card
+
+function FinancialCard({
+  title,
+  value,
+  description,
+  icon: Icon,
+  color,
+  onClick,
+}) {
+  const themes = {
+    purple: "bg-purple-50 text-purple-700",
+    green: "bg-green-50 text-green-700",
+    red: "bg-red-50 text-red-600",
+    orange: "bg-orange-50 text-orange-600",
+    blue: "bg-blue-50 text-blue-700",
+  };
+
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left bg-white border border-gray-200 rounded-xl p-5 hover:border-purple-300 hover:shadow-sm transition-all cursor-pointer"
+    >
+
+      <div className="flex items-center justify-between gap-3">
+
+        <p className="text-sm text-gray-500">
+          {title}
+        </p>
+
+        <div
+          className={`p-2.5 rounded-lg ${
+            themes[color] || themes.purple
+          }`}
+        >
+          <Icon size={20} />
+        </div>
+
+      </div>
+
+      <h2 className="text-xl font-semibold mt-3 break-words">
+        {value}
+      </h2>
+
+      <p className="text-xs text-gray-400 mt-3">
+        {description}
+      </p>
+
+    </button>
+  );
+}
+
+// Status metric card
+
+function StatusCard({
+  title,
+  value,
+  icon: Icon,
+  color,
+  onClick,
+}) {
+  const themes = {
+    green: "bg-green-50 border-green-100 text-green-700",
+    orange: "bg-orange-50 border-orange-100 text-orange-700",
+    red: "bg-red-50 border-red-100 text-red-700",
+    purple: "bg-purple-50 border-purple-100 text-purple-700",
+    blue: "bg-blue-50 border-blue-100 text-blue-700",
+  };
+
+  return (
+    <button
+      onClick={onClick}
+      className={`text-left border rounded-xl p-4 cursor-pointer hover:opacity-80 transition-all ${
+        themes[color] || themes.purple
+      }`}
+    >
+
+      <div className="flex items-center justify-between gap-2">
+
+        <p className="text-xs font-medium">
+          {title}
+        </p>
+
+        <Icon size={17} />
+
+      </div>
+
+      <h2 className="text-2xl font-semibold mt-3">
+        {value}
+      </h2>
+
+    </button>
+  );
+}
+
 function ProgressList({ data }) {
   if (!data.length) return <EmptyData />;
 
   return (
     <div className="space-y-5">
+
       {percentageData(data).map((item) => (
+
         <div key={item.name}>
 
           <div className="flex justify-between text-xs mb-2">
+
             <span className="font-medium">
               {item.name}
             </span>
@@ -126,23 +240,33 @@ function ProgressList({ data }) {
             <span className="text-gray-400">
               {item.percentage}%
             </span>
+
           </div>
 
           <div className="h-3 bg-purple-100 rounded-full overflow-hidden">
+
             <div
               className="h-full bg-gradient-to-r from-purple-800 to-purple-500"
-              style={{ width: `${item.percentage}%` }}
+              style={{
+                width: `${item.percentage}%`,
+              }}
             />
+
           </div>
 
         </div>
+
       ))}
+
     </div>
   );
 }
 
 function DonutChart({ data }) {
-  if (!data.length || !data.some(item => item.value > 0)) {
+  if (
+    !data.length ||
+    !data.some((item) => item.value > 0)
+  ) {
     return <EmptyData />;
   }
 
@@ -165,12 +289,16 @@ function DonutChart({ data }) {
               outerRadius={80}
               stroke="none"
             >
+
               {chartData.map((item, index) => (
+
                 <Cell
                   key={item.name}
                   fill={colors[index % colors.length]}
                 />
+
               ))}
+
             </Pie>
 
             <Tooltip />
@@ -210,6 +338,10 @@ function DonutChart({ data }) {
   );
 }
 
+// ========================================
+// MAIN DASHBOARD
+// ========================================
+
 export default function Dashboard() {
 
   const navigate = useNavigate();
@@ -247,15 +379,24 @@ export default function Dashboard() {
     fetchDashboard();
   }, []);
 
+  // ========================================
+  // DATABASE DATA
+  // ========================================
+
   const summary = data?.summary || {};
 
   const leads = data?.leads || [];
   const salesOrders = data?.salesOrders || [];
   const salesBilling = data?.salesBilling || [];
+  const salesReturns = data?.salesReturns || [];
   const rentalOrders = data?.rentalOrders || [];
   const rentalMovements = data?.rentalMovements || [];
   const contacts = data?.contacts || [];
   const serviceTickets = data?.serviceTickets || [];
+
+  // ========================================
+  // LEAD METRICS
+  // ========================================
 
   const metrics = [
     {
@@ -290,6 +431,121 @@ export default function Dashboard() {
     },
   ];
 
+  // ========================================
+  // FINANCIAL METRICS
+  // ========================================
+
+  const financialMetrics = [
+    {
+      title: "Total Invoice Amount",
+      value: currency(summary.totalInvoiceAmount),
+      description: "Total active invoices including GST",
+      icon: Receipt,
+      color: "purple",
+      route: "/sales-billing",
+    },
+    {
+      title: "Total Received",
+      value: currency(summary.totalReceivedAmount),
+      description: "Recorded payments before refunds",
+      icon: Wallet,
+      color: "green",
+      route: "/sales-billing",
+    },
+    {
+      title: "Total Refunded",
+      value: currency(summary.totalRefundedAmount),
+      description: "Completed customer refunds",
+      icon: RotateCcw,
+      color: "red",
+      route: "/sales-returns",
+    },
+    {
+      title: "Net Received",
+      value: currency(summary.totalNetReceivedAmount),
+      description: "Received amount after completed refunds",
+      icon: IndianRupee,
+      color: "green",
+      route: "/sales-billing",
+    },
+    {
+      title: "Pending Payments",
+      value: currency(summary.totalPendingPaymentAmount),
+      description: "Outstanding invoice payments",
+      icon: Clock,
+      color: "orange",
+      route: "/sales-billing",
+    },
+    {
+      title: "Pending Refunds",
+      value: currency(summary.totalPendingRefundAmount),
+      description: "Approved refunds awaiting completion",
+      icon: RotateCcw,
+      color: "orange",
+      route: "/sales-returns",
+    },
+  ];
+
+  // ========================================
+  // SALES ORDER APPROVAL METRICS
+  // ========================================
+
+  const approvalMetrics = [
+    {
+      title: "Approved Orders",
+      value: summary.approvedSalesOrders || 0,
+      icon: CheckCircle,
+      color: "green",
+    },
+    {
+      title: "Pending Approval",
+      value: summary.pendingSalesOrders || 0,
+      icon: Clock,
+      color: "orange",
+    },
+    {
+      title: "Rejected Orders",
+      value: summary.rejectedSalesOrders || 0,
+      icon: XCircle,
+      color: "red",
+    },
+  ];
+
+  // ========================================
+  // SALES RETURN METRICS
+  // ========================================
+
+  const returnMetrics = [
+    {
+      title: "Total Returns",
+      value: summary.totalSalesReturns || 0,
+      icon: RotateCcw,
+      color: "purple",
+    },
+    {
+      title: "Approved Returns",
+      value: summary.approvedReturns || 0,
+      icon: CheckCircle,
+      color: "green",
+    },
+    {
+      title: "Pending Returns",
+      value: summary.pendingReturns || 0,
+      icon: Clock,
+      color: "orange",
+    },
+    {
+      title: "Rejected Returns",
+      value: summary.rejectedReturns || 0,
+      icon: XCircle,
+      color: "red",
+    },
+  ];
+
+  // ========================================
+  // CHART DATA
+  // ========================================
+
   const locations = groupData(leads, "location");
 
   const meters = groupData(
@@ -317,37 +573,61 @@ export default function Dashboard() {
     "status"
   );
 
+  const returnStatuses = groupData(
+    salesReturns,
+    "approvalStatus"
+  );
+
+  const refundStatuses = groupData(
+    salesReturns,
+    "refundStatus"
+  );
+
   const performance = [
     {
       name: "Leads",
       total: leads.length,
       completed: leads.filter(
-        item => item.status === "Won"
+        (item) => item.status === "Won"
       ).length,
     },
     {
       name: "Sales",
       total: salesOrders.length,
       completed: salesOrders.filter(
-        item => item.status === "Completed"
+        (item) => item.status === "Completed"
       ).length,
     },
     {
       name: "Rentals",
       total: rentalOrders.length,
       completed: rentalOrders.filter(
-        item => item.status === "Returned"
+        (item) => item.status === "Returned"
+      ).length,
+    },
+    {
+      name: "Returns",
+      total: salesReturns.length,
+      completed: salesReturns.filter(
+        (item) =>
+          item.approvalStatus === "Approved" &&
+          item.refundStatus === "Refunded"
       ).length,
     },
     {
       name: "Tickets",
       total: serviceTickets.length,
       completed: serviceTickets.filter(
-        item => item.status === "Resolved" ||
-                item.status === "Closed"
+        (item) =>
+          item.status === "Resolved" ||
+          item.status === "Closed"
       ).length,
     },
   ];
+
+  // ========================================
+  // MODULE OVERVIEW
+  // ========================================
 
   const moduleStats = [
     {
@@ -359,6 +639,11 @@ export default function Dashboard() {
       name: "Invoices",
       value: salesBilling.length,
       route: "/sales-billing",
+    },
+    {
+      name: "Sales Returns",
+      value: salesReturns.length,
+      route: "/sales-returns",
     },
     {
       name: "Rental Orders",
@@ -382,6 +667,10 @@ export default function Dashboard() {
     },
   ];
 
+  // ========================================
+  // PAYMENT FOLLOW UP
+  // ========================================
+
   const today = new Date();
 
   const todayDate = [
@@ -391,6 +680,7 @@ export default function Dashboard() {
   ].join("-");
 
   const nextWeek = new Date(today);
+
   nextWeek.setDate(nextWeek.getDate() + 7);
 
   const nextWeekDate = [
@@ -400,78 +690,152 @@ export default function Dashboard() {
   ].join("-");
 
   const pendingInvoices = salesBilling.filter(
-    item => item.status !== "Paid" &&
-            item.status !== "Cancelled"
+    (item) =>
+      item.status !== "Paid" &&
+      item.status !== "Cancelled"
   );
 
   const dueToday = pendingInvoices.filter(
-    item => String(item.dueDate || "").slice(0, 10) === todayDate
+    (item) =>
+      String(item.dueDate || "").slice(0, 10) ===
+      todayDate
   ).length;
 
   const overdue = pendingInvoices.filter(
-    item => item.dueDate &&
+    (item) =>
+      item.dueDate &&
       String(item.dueDate).slice(0, 10) < todayDate
   ).length;
 
   const dueThisWeek = pendingInvoices.filter(
-    item => {
-      const date = String(item.dueDate || "").slice(0, 10);
+    (item) => {
+      const date = String(
+        item.dueDate || ""
+      ).slice(0, 10);
 
-      return date > todayDate && date <= nextWeekDate;
+      return (
+        date > todayDate &&
+        date <= nextWeekDate
+      );
     }
   ).length;
 
+  // ========================================
+  // RECENT ACTIVITIES
+  // ========================================
+
   const recentActivities = [
-    ...leads.map(item => ({
+    ...leads.map((item) => ({
       id: item._id,
       title: "Lead added",
       name: item.name,
       date: item.createdAt,
+      route: "/leads",
     })),
 
-    ...salesOrders.map(item => ({
+    ...salesOrders.map((item) => ({
       id: item._id,
       title: "Sales order created",
       name: item.customer,
       date: item.createdAt,
+      route: "/sales-orders",
     })),
 
-    ...rentalOrders.map(item => ({
+    ...salesBilling.map((item) => ({
+      id: item._id,
+      title: "Sales invoice created",
+      name: item.customer,
+      date: item.createdAt,
+      route: "/sales-billing",
+    })),
+
+    ...salesReturns.map((item) => ({
+      id: item._id,
+      title: "Sales return created",
+      name: item.customer,
+      date: item.createdAt,
+      route: "/sales-returns",
+    })),
+
+    ...salesReturns
+      .filter((item) => item.approvedAt)
+      .map((item) => ({
+        id: item._id,
+        title: "Sales return approved",
+        name: item.customer,
+        date: item.approvedAt,
+        route: "/sales-returns",
+      })),
+
+    ...salesReturns
+      .filter(
+        (item) =>
+          item.refundStatus === "Refunded" &&
+          item.refundedAt
+      )
+      .map((item) => ({
+        id: item._id,
+        title: "Refund completed",
+        name: `${item.customer} — ${currency(
+          item.refundAmount
+        )}`,
+        date: item.refundedAt,
+        route: "/sales-returns",
+      })),
+
+    ...rentalOrders.map((item) => ({
       id: item._id,
       title: "Rental order created",
       name: item.customer,
       date: item.createdAt,
+      route: "/rental-orders",
     })),
 
-    ...serviceTickets.map(item => ({
+    ...serviceTickets.map((item) => ({
       id: item._id,
       title: "Service ticket created",
       name: item.subject,
       date: item.createdAt,
+      route: "/service-tickets",
     })),
 
-    ...contacts.map(item => ({
+    ...contacts.map((item) => ({
       id: item._id,
       title: "Contact added",
       name: item.name,
       date: item.createdAt,
+      route: "/contacts",
     })),
   ]
+    .filter(
+      (item) =>
+        item.date &&
+        !Number.isNaN(new Date(item.date).getTime())
+    )
     .sort(
       (a, b) =>
         new Date(b.date) - new Date(a.date)
     )
-    .slice(0, 5);
+    .slice(0, 7);
+
+  // ========================================
+  // CREATE NEW MENU
+  // ========================================
 
   const createOptions = [
     ["New Lead", "/leads"],
     ["Sales Order", "/sales-orders"],
     ["Sales Invoice", "/sales-billing"],
+    ["Sales Return", "/sales-returns"],
     ["Rental Order", "/rental-orders"],
     ["Rental Movement", "/rental-movement"],
     ["New Contact", "/contacts"],
     ["Service Ticket", "/service-tickets"],
   ];
+
+  // ========================================
+  // DASHBOARD UI
+  // ========================================
 
   return (
     <div className="flex min-h-screen bg-[#f4f5f9] text-gray-800">
@@ -504,7 +868,9 @@ export default function Dashboard() {
             <div className="relative">
 
               <button
-                onClick={() => setShowCreate(!showCreate)}
+                onClick={() =>
+                  setShowCreate(!showCreate)
+                }
                 className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-2 rounded-lg text-sm cursor-pointer"
               >
                 <Plus size={16} />
@@ -519,7 +885,10 @@ export default function Dashboard() {
 
                     <button
                       key={name}
-                      onClick={() => navigate(route)}
+                      onClick={() => {
+                        setShowCreate(false);
+                        navigate(route);
+                      }}
                       className="block w-full text-left px-4 py-3 text-sm hover:bg-purple-50 cursor-pointer"
                     >
                       {name}
@@ -581,11 +950,14 @@ export default function Dashboard() {
                   </h2>
 
                   <span className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 text-sm">
+
                     <CalendarDays
                       size={16}
                       className="text-purple-700"
                     />
+
                     All Time
+
                   </span>
 
                 </div>
@@ -600,7 +972,7 @@ export default function Dashboard() {
 
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mb-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mb-6">
 
                 {metrics.map((item) => (
 
@@ -642,11 +1014,192 @@ export default function Dashboard() {
 
               </div>
 
+              {/* Financial Overview */}
+
+              <div className="mb-6">
+
+                <div className="flex items-center gap-2 mb-4">
+
+                  <Wallet
+                    size={21}
+                    className="text-purple-700"
+                  />
+
+                  <h2 className="font-bold text-lg">
+                    Sales & Financial Overview
+                  </h2>
+
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+
+                  {financialMetrics.map((item) => (
+
+                    <FinancialCard
+                      key={item.title}
+                      {...item}
+                      onClick={() => navigate(item.route)}
+                    />
+
+                  ))}
+
+                </div>
+
+                {/* Projected Net Received */}
+
+                <div className="mt-3 bg-purple-50 border border-purple-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+
+                  <div>
+
+                    <p className="text-sm font-semibold text-purple-800">
+                      Projected Net Received
+                    </p>
+
+                    <p className="text-xs text-gray-500 mt-1">
+                      Expected balance after completing all
+                      approved pending refunds.
+                    </p>
+
+                  </div>
+
+                  <h2 className="text-xl font-semibold text-purple-800">
+                    {currency(
+                      summary.projectedNetReceivedAmount
+                    )}
+                  </h2>
+
+                </div>
+
+              </div>
+
+              {/* Sales Order Approval */}
+
+              <div className="mb-6">
+
+                <div className="flex items-center gap-2 mb-4">
+
+                  <ShoppingCart
+                    size={21}
+                    className="text-purple-700"
+                  />
+
+                  <h2 className="font-bold text-lg">
+                    Sales Order Approval
+                  </h2>
+
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+
+                  {approvalMetrics.map((item) => (
+
+                    <StatusCard
+                      key={item.title}
+                      {...item}
+                      onClick={() =>
+                        navigate("/sales-orders")
+                      }
+                    />
+
+                  ))}
+
+                </div>
+
+              </div>
+
+              {/* Sales Return Summary */}
+
+              <div className="mb-6">
+
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+
+                  <div className="flex items-center gap-2">
+
+                    <RotateCcw
+                      size={21}
+                      className="text-purple-700"
+                    />
+
+                    <h2 className="font-bold text-lg">
+                      Sales Return Summary
+                    </h2>
+
+                  </div>
+
+                  <button
+                    onClick={() =>
+                      navigate("/sales-returns")
+                    }
+                    className="text-xs bg-[#700ba8] text-white px-3 py-2 rounded-lg cursor-pointer"
+                  >
+                    View Sales Returns
+                  </button>
+
+                </div>
+
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+
+                  {returnMetrics.map((item) => (
+
+                    <StatusCard
+                      key={item.title}
+                      {...item}
+                      onClick={() =>
+                        navigate("/sales-returns")
+                      }
+                    />
+
+                  ))}
+
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+
+                  {[
+                    [
+                      "Returned Quantity",
+                      summary.totalReturnedQuantity || 0,
+                    ],
+                    [
+                      "Completed Refunds",
+                      summary.completedRefunds || 0,
+                    ],
+                    [
+                      "Pending Refund Requests",
+                      summary.pendingRefunds || 0,
+                    ],
+                  ].map(([name, value]) => (
+
+                    <div
+                      key={name}
+                      className="border border-gray-200 rounded-xl p-4"
+                    >
+
+                      <p className="text-xs text-gray-500">
+                        {name}
+                      </p>
+
+                      <h3 className="text-xl font-semibold text-purple-700 mt-2">
+                        {value}
+                      </h3>
+
+                    </div>
+
+                  ))}
+
+                </div>
+
+              </div>
+
               {/* Module Overview */}
 
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-4">
+              <h2 className="font-bold text-lg mb-4">
+                Module Overview
+              </h2>
 
-                {moduleStats.map(item => (
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-6">
+
+                {moduleStats.map((item) => (
 
                   <button
                     key={item.name}
@@ -668,7 +1221,7 @@ export default function Dashboard() {
 
               </div>
 
-              {/* Charts */}
+              {/* Existing Charts */}
 
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
 
@@ -726,6 +1279,79 @@ export default function Dashboard() {
 
               </div>
 
+              {/* Return and Refund Charts */}
+
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
+
+                <Card title="Sales Return Status">
+                  <DonutChart data={returnStatuses} />
+                </Card>
+
+                <Card title="Refund Status">
+                  <DonutChart data={refundStatuses} />
+                </Card>
+
+                <Card title="Payment & Refund Overview">
+
+                  <div className="space-y-3">
+
+                    {[
+                      {
+                        name: "Total Received",
+                        value: summary.totalReceivedAmount,
+                        color: "text-green-700",
+                      },
+                      {
+                        name: "Completed Refunds",
+                        value: summary.totalRefundedAmount,
+                        color: "text-red-600",
+                      },
+                      {
+                        name: "Pending Refunds",
+                        value: summary.totalPendingRefundAmount,
+                        color: "text-orange-600",
+                      },
+                    ].map((item) => (
+
+                      <div
+                        key={item.name}
+                        className="flex flex-wrap justify-between gap-2 border-b border-gray-100 pb-3 text-sm"
+                      >
+
+                        <span className="text-gray-500">
+                          {item.name}
+                        </span>
+
+                        <span
+                          className={`font-semibold ${item.color}`}
+                        >
+                          {currency(item.value)}
+                        </span>
+
+                      </div>
+
+                    ))}
+
+                    <div className="bg-purple-50 rounded-lg p-4">
+
+                      <p className="text-xs text-purple-700">
+                        Net Received
+                      </p>
+
+                      <h3 className="text-xl font-semibold text-purple-800 mt-2">
+                        {currency(
+                          summary.totalNetReceivedAmount
+                        )}
+                      </h3>
+
+                    </div>
+
+                  </div>
+
+                </Card>
+
+              </div>
+
               {/* Leaderboards */}
 
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
@@ -738,7 +1364,7 @@ export default function Dashboard() {
 
                   {!customers.length && <EmptyData />}
 
-                  {customers.slice(0, 5).map(item => (
+                  {customers.slice(0, 5).map((item) => (
 
                     <div
                       key={item.name}
@@ -761,7 +1387,7 @@ export default function Dashboard() {
 
                   {!products.length && <EmptyData />}
 
-                  {products.slice(0, 5).map(item => (
+                  {products.slice(0, 5).map((item) => (
 
                     <div
                       key={item.name}
@@ -780,15 +1406,18 @@ export default function Dashboard() {
 
                 </Card>
 
+                {/* Recent Activities */}
+
                 <Card title="Recent Activities">
 
                   {!recentActivities.length && <EmptyData />}
 
                   {recentActivities.map((item, index) => (
 
-                    <div
+                    <button
                       key={`${item.id}-${index}`}
-                      className="border-b border-gray-100 py-3"
+                      onClick={() => navigate(item.route)}
+                      className="block w-full text-left border-b border-gray-100 py-3 hover:bg-purple-50 cursor-pointer"
                     >
 
                       <div className="flex justify-between gap-2">
@@ -798,7 +1427,9 @@ export default function Dashboard() {
                         </p>
 
                         <span className="text-xs text-gray-400">
-                          {String(item.date || "").slice(0, 10)}
+                          {String(
+                            item.date || ""
+                          ).slice(0, 10)}
                         </span>
 
                       </div>
@@ -807,7 +1438,7 @@ export default function Dashboard() {
                         {item.name}
                       </p>
 
-                    </div>
+                    </button>
 
                   ))}
 
@@ -827,7 +1458,7 @@ export default function Dashboard() {
 
               </div>
 
-              {/* Tasks and Service Tickets */}
+              {/* Payment and Service Tickets */}
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
 
@@ -861,7 +1492,9 @@ export default function Dashboard() {
                   </div>
 
                   <button
-                    onClick={() => navigate("/sales-billing")}
+                    onClick={() =>
+                      navigate("/sales-billing")
+                    }
                     className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
                   >
                     Pending Invoices → {pendingInvoices.length}
@@ -874,7 +1507,9 @@ export default function Dashboard() {
                   <ProgressList data={ticketStatuses} />
 
                   <button
-                    onClick={() => navigate("/service-tickets")}
+                    onClick={() =>
+                      navigate("/service-tickets")
+                    }
                     className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
                   >
                     View Service Tickets

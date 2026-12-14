@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const leadSchema = new mongoose.Schema(
@@ -46,10 +45,23 @@ const leadSchema = new mongoose.Schema(
       default: "Open",
     },
 
+    // Organization Ownership
+
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      immutable: true,
+      index: true,
+    },
+
+    // User Ownership
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      immutable: true,
       index: true,
     },
   },
@@ -57,5 +69,18 @@ const leadSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Organization-based data access indexes
+
+leadSchema.index({
+  organizationId: 1,
+  createdBy: 1,
+  createdAt: -1,
+});
+
+leadSchema.index({
+  organizationId: 1,
+  createdAt: -1,
+});
 
 module.exports = mongoose.model("Lead", leadSchema);

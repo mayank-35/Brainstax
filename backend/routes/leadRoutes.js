@@ -1,6 +1,6 @@
-
 const express = require("express");
 const mongoose = require("mongoose");
+
 const Lead = require("../models/Lead");
 const authMiddleware = require("../middleware/authMiddleware");
 
@@ -8,8 +8,11 @@ const router = express.Router();
 
 router.use(authMiddleware);
 
+// Identify authenticated user and organization
+
 router.use((req, res, next) => {
-  const userId = req.user.id || req.user.userId || req.user._id;
+  const userId = req.user.id;
+  const organizationId = req.user.organizationId;
 
   if (!mongoose.isValidObjectId(userId)) {
     return res.status(401).json({
@@ -18,21 +21,69 @@ router.use((req, res, next) => {
     });
   }
 
+  if (!mongoose.isValidObjectId(organizationId)) {
+    return res.status(403).json({
+      success: false,
+      message: "No valid organization assigned to this account",
+    });
+  }
+
+  if (!["Admin", "Employee"].includes(req.user.role)) {
+    return res.status(403).json({
+      success: false,
+      message: "Invalid user role",
+    });
+  }
+
   req.ownerId = userId;
+  req.organizationId = organizationId;
+
   next();
 });
 
-function getLeadData(body) {
-  return {
-    name: body.name,
-    company: body.company,
-    email: body.email,
-    phone: body.phone,
-    location: body.location,
-    value: body.value,
-    status: body.status,
+// Organization-based access filter
+
+function getAccessFilter(req) {
+  const filter = {
+    organizationId: req.organizationId,
   };
+
+  // Employees can access only their own leads
+
+  if (req.user.role === "Employee") {
+    filter.createdBy = req.ownerId;
+  }
+
+  // Admin can access all leads within the organization
+
+  return filter;
 }
+
+// Allowed lead fields
+
+function getLeadData(body) {
+  const fields = [
+    "name",
+    "company",
+    "email",
+    "phone",
+    "location",
+    "value",
+    "status",
+  ];
+
+  const data = {};
+
+  fields.forEach((field) => {
+    if (body[field] !== undefined) {
+      data[field] = body[field];
+    }
+  });
+
+  return data;
+}
+
+// Error handling
 
 function handleError(res, error) {
   if (
@@ -45,7 +96,7 @@ function handleError(res, error) {
     });
   }
 
-  console.error(error);
+  console.error("Lead route error:", error.message);
 
   return res.status(500).json({
     success: false,
@@ -54,11 +105,12 @@ function handleError(res, error) {
 }
 
 // GET ALL LEADS
+
 router.get("/", async (req, res) => {
   try {
-    const leads = await Lead.find({
-      createdBy: req.ownerId,
-    }).sort({ createdAt: -1 });
+    const leads = await Lead.find(
+      getAccessFilter(req)
+    ).sort({ createdAt: -1 });
 
     res.json({
       success: true,
@@ -69,11 +121,47 @@ router.get("/", async (req, res) => {
   }
 });
 
+// GET SINGLE LEAD
+
+router.get("/:id", async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid lead ID",
+      });
+    }
+
+    const lead = await Lead.findOne({
+      ...getAccessFilter(req),
+      _id: req.params.id,
+    });
+
+    if (!lead) {
+      return res.status(404).json({
+        success: false,
+        message: "Lead not found",
+      });
+    }
+
+    res.json({
+      success: true,
+      lead,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+});
+
 // CREATE LEAD
+
 router.post("/", async (req, res) => {
   try {
     const lead = await Lead.create({
       ...getLeadData(req.body),
+
+      organizationId: req.organizationId,
+
       createdBy: req.ownerId,
     });
 
@@ -88,18 +176,35 @@ router.post("/", async (req, res) => {
 });
 
 // UPDATE LEAD
+
 router.put("/:id", async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid lead ID",
+      });
+    }
+
+    const leadData = getLeadData(req.body);
+
+    if (!Object.keys(leadData).length) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid fields provided for update",
+      });
+    }
+
     const lead = await Lead.findOneAndUpdate(
       {
+        ...getAccessFilter(req),
         _id: req.params.id,
-        createdBy: req.ownerId,
       },
       {
-        $set: getLeadData(req.body),
+        $set: leadData,
       },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       }
     );
@@ -122,11 +227,19 @@ router.put("/:id", async (req, res) => {
 });
 
 // DELETE LEAD
+
 router.delete("/:id", async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid lead ID",
+      });
+    }
+
     const lead = await Lead.findOneAndDelete({
+      ...getAccessFilter(req),
       _id: req.params.id,
-      createdBy: req.ownerId,
     });
 
     if (!lead) {

@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const rentalOrderSchema = new mongoose.Schema(
@@ -71,10 +70,23 @@ const rentalOrderSchema = new mongoose.Schema(
       default: "Unpaid",
     },
 
+    // Organization Ownership
+
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      immutable: true,
+      index: true,
+    },
+
+    // User Ownership
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      immutable: true,
       index: true,
     },
   },
@@ -82,6 +94,41 @@ const rentalOrderSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Organization and employee filtering
+
+rentalOrderSchema.index({
+  organizationId: 1,
+  createdBy: 1,
+});
+
+// Organization status filtering
+
+rentalOrderSchema.index({
+  organizationId: 1,
+  status: 1,
+});
+
+// Organization payment filtering
+
+rentalOrderSchema.index({
+  organizationId: 1,
+  payment: 1,
+});
+
+// Rental expiry filtering
+
+rentalOrderSchema.index({
+  organizationId: 1,
+  endDate: 1,
+});
+
+// Rental order listing
+
+rentalOrderSchema.index({
+  organizationId: 1,
+  createdAt: -1,
+});
 
 module.exports = mongoose.model(
   "RentalOrder",

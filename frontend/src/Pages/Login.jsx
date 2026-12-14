@@ -1,65 +1,221 @@
-
-import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { useState, useRef } from "react";
+import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
+
 import hero from "../assets/Rectangle 72.png";
 import logo from "../assets/Group.png";
+
+// ========================================
+// API CONFIGURATION
+// ========================================
+
+const BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
+)
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
 
 export default function Login() {
   const navigate = useNavigate();
 
-  const [showPassword, setShowPassword] = useState(false);
+  const loginInProgress = useRef(false);
+
+  const [showPassword, setShowPassword] =
+    useState(false);
+
   const [email, setEmail] = useState("");
+
   const [password, setPassword] = useState("");
-  const [rememberMe, setRememberMe] = useState(false);
+
+  const [rememberMe, setRememberMe] =
+    useState(false);
+
   const [loading, setLoading] = useState(false);
+
   const [error, setError] = useState("");
+
+  const [helpMessage, setHelpMessage] =
+    useState(false);
+
+  // ========================================
+  // LOGIN HANDLER
+  // ========================================
 
   const handleLogin = async (e) => {
     e.preventDefault();
+
+    if (loginInProgress.current) {
+      return;
+    }
+
     setError("");
+    setHelpMessage(false);
+
+    const normalizedEmail =
+      email.trim().toLowerCase();
+
+    // Validate email
+
+    if (
+      !normalizedEmail ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        normalizedEmail
+      )
+    ) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
+    // Validate password
+
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+
+    if (
+      new TextEncoder().encode(password).length > 72
+    ) {
+      setError("Invalid password.");
+      return;
+    }
+
+    loginInProgress.current = true;
     setLoading(true);
 
     try {
       const response = await axios.post(
-        `${import.meta.env.VITE_API_URL}/api/auth/login`,
+        `${BASE_URL}/api/auth/login`,
+
         {
-          email: email.trim(),
+          email: normalizedEmail,
           password,
+        },
+
+        {
+          timeout: 15000,
         }
       );
 
-      if (response.data.success && response.data.token) {
-        localStorage.removeItem("token");
-        localStorage.removeItem("user");
-        sessionStorage.removeItem("token");
-        sessionStorage.removeItem("user");
+      const data = response.data;
 
-        const storage = rememberMe
-          ? localStorage
-          : sessionStorage;
-
-        storage.setItem("token", response.data.token);
-
-        storage.setItem(
-          "user",
-          JSON.stringify(response.data.user)
+      if (
+        !data.success ||
+        !data.token ||
+        !data.user
+      ) {
+        setError(
+          "Login failed. Please try again."
         );
 
-        navigate("/dashboard", { replace: true });
-      } else {
-        setError("Login failed. Please try again.");
+        return;
       }
-    } catch (err) {
-      setError(
-        err.response?.data?.message ||
-        "Unable to connect to server. Please try again."
+
+      // Validate account information
+
+      if (
+        !["Admin", "Employee"].includes(
+          data.user.role
+        ) ||
+        data.user.isActive !== true ||
+        !data.user.organizationId
+      ) {
+        setError(
+          "Your account is not authorized to access this CRM."
+        );
+
+        return;
+      }
+
+      // Clear previous sessions
+
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+
+      sessionStorage.removeItem("token");
+      sessionStorage.removeItem("user");
+
+      // Select session storage
+
+      const storage = rememberMe
+        ? localStorage
+        : sessionStorage;
+
+      storage.setItem(
+        "token",
+        data.token
       );
+
+      storage.setItem(
+        "user",
+        JSON.stringify(data.user)
+      );
+
+      setPassword("");
+
+      // Redirect to dashboard
+
+      navigate("/dashboard", {
+        replace: true,
+      });
+
+    } catch (err) {
+      const status = err.response?.status;
+
+      const message =
+        err.response?.data?.message;
+
+      if (status === 429) {
+        setError(
+          message ||
+          "Too many login attempts. Please try again after 15 minutes."
+        );
+
+      } else if (status === 401) {
+        setError(
+          message ||
+          "Invalid email or password."
+        );
+
+      } else if (status === 403) {
+        setError(
+          message ||
+          "Your account does not have access. Contact your administrator."
+        );
+
+      } else if (status === 400) {
+        setError(
+          message ||
+          "Please enter valid login details."
+        );
+
+      } else if (err.code === "ECONNABORTED") {
+        setError(
+          "Connection timed out. Please try again."
+        );
+
+      } else if (!err.response) {
+        setError(
+          "Unable to connect to server. Please check your connection."
+        );
+
+      } else {
+        setError(
+          "Something went wrong. Please try again."
+        );
+      }
+
     } finally {
+      loginInProgress.current = false;
       setLoading(false);
     }
   };
+
+  // ========================================
+  // LOGIN PAGE
+  // ========================================
 
   return (
     <div className="min-h-screen flex bg-white">
@@ -67,11 +223,13 @@ export default function Login() {
       {/* Left Side Image */}
 
       <div className="hidden lg:block w-1/2 relative">
+
         <img
           src={hero}
           alt="Brainstax Background"
           className="w-full h-screen object-cover"
         />
+
       </div>
 
       {/* Right Side Login Form */}
@@ -80,19 +238,25 @@ export default function Login() {
 
         <div className="w-full max-w-md">
 
+          {/* Company Logo */}
+
           <img
             src={logo}
             alt="Brainstax Logo"
             className="w-[200px] h-auto mb-10"
           />
 
+          {/* Heading */}
+
           <h2 className="text-3xl font-semibold text-gray-900">
             Sign In
           </h2>
 
           <p className="text-gray-500 mt-2 mb-8">
-            Welcome back! Please enter your details.
+            Welcome back! Sign in to your Brainstax CRM account.
           </p>
+
+          {/* Error Message */}
 
           {error && (
             <div
@@ -103,36 +267,61 @@ export default function Login() {
             </div>
           )}
 
+          {/* Login Form */}
+
           <form onSubmit={handleLogin}>
 
-            <label className="block text-sm font-medium mb-2">
+            {/* Email */}
+
+            <label
+              htmlFor="login-email"
+              className="block text-sm font-medium mb-2"
+            >
               Email Address
             </label>
 
             <input
+              id="login-email"
               type="email"
               placeholder="Enter your email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
+              onChange={(e) =>
+                setEmail(e.target.value)
+              }
+              autoComplete="username"
+              maxLength={254}
+              disabled={loading}
               required
-              className="w-full border border-gray-300 rounded-lg p-3 mb-5 outline-none focus:border-purple-700"
+              className="w-full border border-gray-300 rounded-lg p-3 mb-5 outline-none focus:border-purple-700 disabled:bg-gray-50"
             />
 
-            <label className="block text-sm font-medium mb-2">
+            {/* Password */}
+
+            <label
+              htmlFor="login-password"
+              className="block text-sm font-medium mb-2"
+            >
               Password
             </label>
 
             <div className="relative">
 
               <input
-                type={showPassword ? "text" : "password"}
+                id="login-password"
+                type={
+                  showPassword
+                    ? "text"
+                    : "password"
+                }
                 placeholder="Enter your password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) =>
+                  setPassword(e.target.value)
+                }
                 autoComplete="current-password"
+                disabled={loading}
                 required
-                className="w-full border border-gray-300 rounded-lg p-3 pr-12 outline-none focus:border-purple-700"
+                className="w-full border border-gray-300 rounded-lg p-3 pr-12 outline-none focus:border-purple-700 disabled:bg-gray-50"
               />
 
               <button
@@ -142,26 +331,39 @@ export default function Login() {
                     ? "Hide password"
                     : "Show password"
                 }
-                onClick={() => setShowPassword(!showPassword)}
+                onClick={() =>
+                  setShowPassword(
+                    !showPassword
+                  )
+                }
                 className="absolute right-4 top-3.5 text-gray-500"
               >
+
                 {showPassword ? (
                   <EyeOff size={20} />
                 ) : (
                   <Eye size={20} />
                 )}
+
               </button>
 
             </div>
 
-            <div className="flex justify-between items-center my-5 text-sm">
+            {/* Remember Me and Password Help */}
+
+            <div className="flex justify-between items-center gap-3 my-5 text-sm">
 
               <label className="flex items-center gap-2">
 
                 <input
                   type="checkbox"
                   checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
+                  disabled={loading}
+                  onChange={(e) =>
+                    setRememberMe(
+                      e.target.checked
+                    )
+                  }
                   className="accent-purple-700"
                 />
 
@@ -171,70 +373,105 @@ export default function Login() {
 
               <button
                 type="button"
-                className="text-purple-700"
                 onClick={() =>
-                  alert("Forgot Password - Coming Soon")
+                  setHelpMessage(
+                    !helpMessage
+                  )
                 }
+                className="text-purple-700 hover:text-purple-800 font-medium"
               >
                 Forgot Password?
               </button>
 
             </div>
 
+            {/* Password Help Message */}
+
+            {helpMessage && (
+              <div
+                role="status"
+                className="bg-purple-50 border border-purple-200 rounded-lg p-3 mb-5 text-sm text-purple-800"
+              >
+                Please contact your system administrator
+                for assistance with your password or
+                account access.
+              </div>
+            )}
+
+            {/* Login Button */}
+
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-purple-700 hover:bg-purple-800 text-white rounded-lg py-3 font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full bg-purple-700 hover:bg-purple-800 text-white rounded-lg py-3 font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {loading ? "Signing In..." : "Sign In"}
+
+              {loading ? (
+                <span className="flex items-center justify-center gap-2">
+
+                  <span className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+
+                  Signing In...
+
+                </span>
+              ) : (
+                "Sign In"
+              )}
+
             </button>
 
           </form>
 
-          <div className="flex items-center gap-4 my-6">
+          {/* Divider */}
+
+          <div className="flex items-center gap-4 my-7">
 
             <hr className="flex-1 border-gray-200" />
 
-            <span className="text-gray-400 text-sm">
-              OR
+            <span className="text-gray-400 text-xs uppercase tracking-wider">
+              Authorized Access
             </span>
 
             <hr className="flex-1 border-gray-200" />
 
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              alert("Google Sign In - Coming Soon")
-            }
-            className="w-full border border-gray-300 rounded-lg py-3 flex items-center justify-center gap-3"
-          >
+          {/* Internal CRM Notice */}
 
-            <span className="text-blue-600 font-bold text-xl">
-              G
-            </span>
+          <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">
 
-            Sign in with Google
+            <div className="flex items-start gap-3">
 
-          </button>
+              <div className="bg-purple-100 text-purple-700 rounded-lg p-2 shrink-0">
 
-          <p className="text-center text-sm text-gray-500 mt-6">
+                <ShieldCheck size={22} />
 
-            Don't have an account?{" "}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => navigate("/register")}
-              className="text-purple-700 font-semibold"
-            >
-              Create Account
-            </button>
+              <div>
 
-          </p>
+                <h3 className="text-sm font-semibold text-gray-800">
+                  Brainstax Internal CRM
+                </h3>
+
+                <p className="text-xs text-gray-500 leading-relaxed mt-1">
+                  This system is intended for authorized
+                  company personnel only. Contact your
+                  administrator if you need an account
+                  or assistance with access.
+                </p>
+
+              </div>
+
+            </div>
+
+          </div>
+
+          {/* Footer */}
 
           <p className="text-center text-xs text-gray-400 mt-12">
-            © 2026 Brainstax. All rights reserved.
+            © {new Date().getFullYear()} Brainstax.
+            All rights reserved.
           </p>
 
         </div>

@@ -1,4 +1,3 @@
-
 import {
   LayoutDashboard,
   Users,
@@ -11,12 +10,48 @@ import {
   ChartNoAxesCombined,
   PackageCheck,
   Receipt,
+  FileText,
+  RotateCcw,
+  ShieldCheck,
 } from "lucide-react";
 
 import { NavLink, useNavigate } from "react-router-dom";
 
+// ========================================
+// GET LOGGED-IN USER
+// ========================================
+
+function getCurrentUser() {
+  try {
+    const token =
+      sessionStorage.getItem("token") ||
+      localStorage.getItem("token");
+
+    if (!token) return null;
+
+    const storedUser = sessionStorage.getItem("token")
+      ? sessionStorage.getItem("user")
+      : localStorage.getItem("user");
+
+    return storedUser
+      ? JSON.parse(storedUser)
+      : null;
+
+  } catch {
+    return null;
+  }
+}
+
 export default function Sidebar() {
   const navigate = useNavigate();
+
+  const currentUser = getCurrentUser();
+
+  const isAdmin = currentUser?.role === "Admin";
+
+  // ========================================
+  // LOGOUT
+  // ========================================
 
   const handleLogout = () => {
     const confirmLogout = window.confirm(
@@ -33,6 +68,10 @@ export default function Sidebar() {
 
     navigate("/", { replace: true });
   };
+
+  // ========================================
+  // NAVIGATION MENU
+  // ========================================
 
   const menu = [
     {
@@ -51,6 +90,11 @@ export default function Sidebar() {
       path: "/lead-overview",
     },
     {
+      name: "Sales Quotations",
+      icon: FileText,
+      path: "/quotations",
+    },
+    {
       name: "Sales Orders",
       icon: ShoppingCart,
       path: "/sales-orders",
@@ -59,6 +103,11 @@ export default function Sidebar() {
       name: "Sales Billing",
       icon: Receipt,
       path: "/sales-billing",
+    },
+    {
+      name: "Sales Returns",
+      icon: RotateCcw,
+      path: "/sales-returns",
     },
     {
       name: "Rental Orders",
@@ -80,6 +129,18 @@ export default function Sidebar() {
       icon: Ticket,
       path: "/service-tickets",
     },
+
+    // Admin Only Menu
+
+    ...(isAdmin
+      ? [
+          {
+            name: "User Management",
+            icon: ShieldCheck,
+            path: "/user-management",
+          },
+        ]
+      : []),
   ];
 
   const linkClass = ({ isActive }) =>
@@ -120,8 +181,6 @@ export default function Sidebar() {
 
       <div className="mt-auto pt-4 flex flex-col items-center gap-2">
 
-        {/* Settings Navigation */}
-
         <NavLink
           to="/settings"
           title="Settings"
@@ -130,8 +189,6 @@ export default function Sidebar() {
         >
           <Settings size={22} />
         </NavLink>
-
-        {/* Logout Button */}
 
         <button
           type="button"

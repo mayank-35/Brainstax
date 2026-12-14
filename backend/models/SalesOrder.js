@@ -1,11 +1,45 @@
-
 const mongoose = require("mongoose");
+
+// Approval History Schema
+
+const approvalHistorySchema = new mongoose.Schema({
+  action: {
+    type: String,
+    enum: ["Pending Approval", "Approved", "Rejected"],
+    required: true,
+  },
+
+  performedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "User",
+    required: true,
+  },
+
+  reason: {
+    type: String,
+    trim: true,
+    default: "",
+  },
+
+  date: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+// Sales Order Schema
 
 const salesOrderSchema = new mongoose.Schema(
   {
     leadId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Lead",
+      default: null,
+    },
+
+    quotationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Quotation",
       default: null,
     },
 
@@ -43,6 +77,12 @@ const salesOrderSchema = new mongoose.Schema(
       min: 0,
     },
 
+    gst: {
+      type: Number,
+      enum: [0, 5, 12, 18, 28, 40],
+      default: 18,
+    },
+
     date: {
       type: String,
       required: true,
@@ -66,10 +106,68 @@ const salesOrderSchema = new mongoose.Schema(
       default: "Unpaid",
     },
 
+    // Approval Management
+
+    approvalStatus: {
+      type: String,
+      enum: [
+        "Pending Approval",
+        "Approved",
+        "Rejected",
+      ],
+      default: "Pending Approval",
+    },
+
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    rejectedAt: {
+      type: Date,
+      default: null,
+    },
+
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    approvalHistory: {
+      type: [approvalHistorySchema],
+      default: [],
+    },
+
+    // Organization Security
+
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      immutable: true,
+      index: true,
+    },
+
+    // Record Ownership
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      immutable: true,
       index: true,
     },
   },
@@ -78,16 +176,75 @@ const salesOrderSchema = new mongoose.Schema(
   }
 );
 
-// Prevent duplicate lead conversion
+// Rejection Validation
+
+salesOrderSchema.pre("validate", function () {
+  if (
+    this.approvalStatus === "Rejected" &&
+    !this.rejectionReason?.trim()
+  ) {
+    this.invalidate(
+      "rejectionReason",
+      "Rejection reason is required"
+    );
+  }
+});
+
+// Prevent Duplicate Lead Conversion
+
 salesOrderSchema.index(
-  { createdBy: 1, leadId: 1 },
+  {
+    organizationId: 1,
+    leadId: 1,
+  },
   {
     unique: true,
     partialFilterExpression: {
+      organizationId: { $type: "objectId" },
       leadId: { $type: "objectId" },
     },
   }
 );
+
+// Prevent Duplicate Quotation Conversion
+
+salesOrderSchema.index(
+  {
+    organizationId: 1,
+    quotationId: 1,
+  },
+  {
+    unique: true,
+    partialFilterExpression: {
+      organizationId: { $type: "objectId" },
+      quotationId: { $type: "objectId" },
+    },
+  }
+);
+
+// Performance Indexes
+
+salesOrderSchema.index({
+  organizationId: 1,
+  createdBy: 1,
+});
+
+salesOrderSchema.index({
+  organizationId: 1,
+  approvalStatus: 1,
+});
+
+salesOrderSchema.index({
+  organizationId: 1,
+  createdAt: -1,
+});
+
+salesOrderSchema.index({
+  organizationId: 1,
+  payment: 1,
+});
+
+// Export Mongoose Model
 
 module.exports = mongoose.model(
   "SalesOrder",

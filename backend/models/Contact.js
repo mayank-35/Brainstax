@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const contactSchema = new mongoose.Schema(
@@ -69,10 +68,23 @@ const contactSchema = new mongoose.Schema(
       default: "Active",
     },
 
+    // Organization Ownership
+
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      immutable: true,
+      index: true,
+    },
+
+    // User Ownership
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      immutable: true,
       index: true,
     },
   },
@@ -80,6 +92,45 @@ const contactSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// ========================================
+// DATABASE INDEXES
+// ========================================
+
+// Organization and employee filtering
+
+contactSchema.index({
+  organizationId: 1,
+  createdBy: 1,
+});
+
+// Contact type filtering
+
+contactSchema.index({
+  organizationId: 1,
+  type: 1,
+});
+
+// Contact status filtering
+
+contactSchema.index({
+  organizationId: 1,
+  status: 1,
+});
+
+// Email lookup
+
+contactSchema.index({
+  organizationId: 1,
+  email: 1,
+});
+
+// Contact listing
+
+contactSchema.index({
+  organizationId: 1,
+  createdAt: -1,
+});
 
 module.exports = mongoose.model(
   "Contact",

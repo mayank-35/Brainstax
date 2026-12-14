@@ -72,10 +72,23 @@ const rentalMovementSchema = new mongoose.Schema(
       default: "Pending",
     },
 
+    // Organization Ownership
+
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      required: true,
+      immutable: true,
+      index: true,
+    },
+
+    // User Ownership
+
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      immutable: true,
       index: true,
     },
   },
@@ -84,7 +97,10 @@ const rentalMovementSchema = new mongoose.Schema(
   }
 );
 
-// Validate movement dates
+// ========================================
+// VALIDATE MOVEMENT DATES
+// ========================================
+
 rentalMovementSchema.pre("validate", function () {
   if (this.expectedReturn < this.dispatchDate) {
     this.invalidate(
@@ -114,14 +130,20 @@ rentalMovementSchema.pre("validate", function () {
     );
   }
 
-  if (this.status === "Returned" && !this.actualReturn) {
+  if (
+    this.status === "Returned" &&
+    !this.actualReturn
+  ) {
     this.invalidate(
       "actualReturn",
       "Actual return date is required."
     );
   }
 
-  if (this.status === "Delivered" && !this.deliveryDate) {
+  if (
+    this.status === "Delivered" &&
+    !this.deliveryDate
+  ) {
     this.invalidate(
       "deliveryDate",
       "Delivery date is required."
@@ -129,11 +151,61 @@ rentalMovementSchema.pre("validate", function () {
   }
 });
 
-// Prevent duplicate movements for the same rental order
+// ========================================
+// DATABASE INDEXES
+// ========================================
+
+// Preserve existing duplicate protection
+
 rentalMovementSchema.index(
   { rentalId: 1, createdBy: 1 },
   { unique: true }
 );
+
+// Prevent duplicate movements within organization
+
+rentalMovementSchema.index(
+  {
+    organizationId: 1,
+    rentalId: 1,
+  },
+  {
+    unique: true,
+    partialFilterExpression: {
+      organizationId: {
+        $type: "objectId",
+      },
+    },
+  }
+);
+
+// Organization and employee filtering
+
+rentalMovementSchema.index({
+  organizationId: 1,
+  createdBy: 1,
+});
+
+// Movement status filtering
+
+rentalMovementSchema.index({
+  organizationId: 1,
+  status: 1,
+});
+
+// Expected return filtering
+
+rentalMovementSchema.index({
+  organizationId: 1,
+  expectedReturn: 1,
+});
+
+// Movement listing
+
+rentalMovementSchema.index({
+  organizationId: 1,
+  createdAt: -1,
+});
 
 module.exports = mongoose.model(
   "RentalMovement",
