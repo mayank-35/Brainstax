@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from "react";
+import { useEffectEvent, useState, useEffect } from "react";
 import axios from "axios";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -54,18 +54,22 @@ export default function LeadOverview() {
   const [error, setError] = useState("");
 
   // Fetch actual leads from MongoDB
-  async function fetchLeads() {
+  function fetchLeads() {
     setLoading(true);
     setError("");
+    return requestData();
+  }
+
+  async function requestData() {
+
 
     try {
       const token =
-        localStorage.getItem("token") ||
-        sessionStorage.getItem("token");
+        sessionStorage.getItem("token") ||
+        localStorage.getItem("token");
 
       if (!token) {
-        setError("Please login again.");
-        return;
+        throw new Error("Please login again.");
       }
 
       const response = await axios.get(API_URL, {
@@ -89,8 +93,9 @@ export default function LeadOverview() {
     }
   }
 
+  const loadInitial = useEffectEvent(requestData);
   useEffect(() => {
-    fetchLeads();
+    loadInitial();
   }, []);
 
   // Calculate actual statistics

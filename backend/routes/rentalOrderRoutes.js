@@ -56,6 +56,9 @@ router.use((req, res, next) => {
 // ALLOWED RENTAL ORDER FIELDS
 // ========================================
 
+require("./recordTools").register(router,RentalOrder,req=>req.accessScope);
+require("./rentalReview")(router,RentalOrder);
+
 const allowedFields = [
   "customer",
   "company",
@@ -180,7 +183,7 @@ async function findLinkedMovement(
     query.session(session);
   }
 
-  return query.select("_id status");
+  return query.select("_id status dispatchDate deliveryDate actualReturn expectedReturn condition initialStatus events updatedAt");
 }
 
 // ========================================
@@ -230,15 +233,19 @@ function enrichOrder(order, movement) {
   return {
     ...data,
 
+    returnDue:order.extendedUntil||order.endDate,
+    overdueDays:["Active","Overdue"].includes(order.status)
+      ?Math.max(0,Math.floor(Date.now()/86400000)-Math.floor(new Date(order.extendedUntil||order.endDate).getTime()/86400000)):0,
     hasMovement: Boolean(movement),
 
     movementId: movement?._id || null,
 
     movementStatus: movement?.status || null,
 
-    deleteLocked: Boolean(movement),
+    movement,
+    deleteLocked: Boolean(movement || order.quotationId || order.approvalStatus==="Approved" || order.status!=="Pending" || order.invoices?.length || order.agreement || order.securityInstrument || order.bankGuarantee),
 
-    protectedFieldsLocked: Boolean(movement),
+    protectedFieldsLocked: Boolean(movement || order.quotationId),
 
     lockedFields: movement
       ? protectedFields
@@ -320,7 +327,7 @@ router.get("/:id", async (req, res) => {
     res.json({
       success: true,
 
-      order: enrichOrder(order, movement),
+      order: {...enrichOrder(order,movement),progress:RentalMovement.progress(order,movement)},
     });
 
   } catch (error) {
@@ -336,6 +343,8 @@ router.post("/", async (req, res) => {
   try {
     const order = await RentalOrder.create({
       ...getOrderData(req.body),
+      approvalStatus:"Pending Approval",status:"Pending",payment:"Unpaid",
+      activityHistory:[require("./recordTools").createActivity(req,"Created","Rental order submitted for approval.")],
 
       organizationId: req.organizationId,
 
@@ -417,10 +426,17 @@ router.put("/:id", async (req, res) => {
 
       const updateData =
         getOrderData(req.body);
+      if (order.approvalStatus==="Approved" || order.quotationId || order.status!=="Pending" ||
+          order.invoices?.length || order.agreement?.status==="Signed" ||
+          (updateData.status && updateData.status!==order.status) ||
+          (updateData.payment && updateData.payment!==order.payment)) {
+        throw createError(409,"Use rental review, movement or billing for this order");
+      }
+      if (order.approvalStatus==="Rejected") updateData.approvalStatus="Pending Approval";
 
       // Protect linked movement fields
 
-      if (movement) {
+      if (movement || order.quotationId) {
         const changedFields =
           protectedFields.filter((field) => {
             if (
@@ -526,6 +542,8 @@ router.delete("/:id", async (req, res) => {
         );
       }
 
+      if (order.status!=="Pending" || order.payment!=="Unpaid" || order.agreement || order.bankGuarantee || order.securityInstrument || order.quotationId || order.approvalStatus==="Approved" || order.invoices?.length)
+        throw createError(409,"Approved, billed and converted rental orders cannot be deleted");
       // Lock order before checking movement
 
       const lockResult =

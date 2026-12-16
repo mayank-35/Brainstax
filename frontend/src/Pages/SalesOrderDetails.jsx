@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import OrderWorkspace from "../components/OrderWorkspace";
+import { useState, useEffect, useEffectEvent } from "react";
 import {
   useParams,
   useNavigate,
@@ -120,6 +121,8 @@ export default function SalesOrderDetails() {
   const { user } = useOutletContext() || {};
   const isAdmin = user?.role === "Admin";
 
+  const [tab,setTab] = useState(window.location.search.includes("billing")?"Billing":"Order");
+  const [refresh,setRefresh] = useState(0);
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -158,6 +161,7 @@ export default function SalesOrderDetails() {
 
   // Fetch Single Sales Order
 
+  const onError = useEffectEvent(handleError);
   useEffect(() => {
     const controller = new AbortController();
 
@@ -193,7 +197,7 @@ export default function SalesOrderDetails() {
           return;
         }
 
-        handleError(
+        onError(
           err,
           "Unable to load sales order details."
         );
@@ -207,7 +211,7 @@ export default function SalesOrderDetails() {
     fetchOrder();
 
     return () => controller.abort();
-  }, [id, navigate]);
+  }, [id, navigate, refresh]);
 
   // Order Information
 
@@ -264,24 +268,11 @@ export default function SalesOrderDetails() {
 
   // Amount Calculations
 
-  const subtotal = order
-    ? Number(
-        (
-          Number(order.quantity || 0) *
-          Number(order.price || 0)
-        ).toFixed(2)
-      )
-    : 0;
-
+  const subtotal = order?.subtotal ?? Number(((order?.quantity || 0)*(order?.price || 0)).toFixed(2));
   const gst = Number(order?.gst || 0);
-
-  const gstAmount = Number(
-    ((subtotal * gst) / 100).toFixed(2)
-  );
-
-  const grandTotal = Number(
-    (subtotal + gstAmount).toFixed(2)
-  );
+  const gstAmount = order?.gstAmount ?? Number((subtotal*gst/100).toFixed(2));
+  const grandTotal = order?.totalAmount ?? Number((subtotal+gstAmount).toFixed(2));
+  const products = order?.items?.length ? order.items : order ? [{...order,base:Math.round(subtotal*100)}] : [];
 
   // Update Approval Status
 
@@ -634,19 +625,17 @@ export default function SalesOrderDetails() {
             "Product",
             "Quantity",
             "Unit Price",
+            "Discount",
+            "GST",
             "Amount",
           ],
         ],
 
-        body: [
-          [
-            1,
-            order.product,
-            order.quantity,
-            pdfMoney(order.price),
-            pdfMoney(subtotal),
-          ],
-        ],
+        body: products.map((p,i)=>[
+          i+1, p.product, p.quantity, pdfMoney(p.price),
+          p.discountType==="fixed" ? pdfMoney(p.discount) : (p.discount||0)+"%",
+          (p.taxRate??gst)+"%", pdfMoney(p.base/100),
+        ]),
 
         theme: "grid",
 
@@ -657,8 +646,8 @@ export default function SalesOrderDetails() {
         },
 
         styles: {
-          fontSize: 10,
-          cellPadding: 4,
+          fontSize: 9,
+          cellPadding: 2,
           overflow: "linebreak",
         },
 
@@ -667,6 +656,7 @@ export default function SalesOrderDetails() {
           2: { halign: "center" },
           3: { halign: "right" },
           4: { halign: "right" },
+          6: { halign: "right" },
         },
 
         margin: {
@@ -682,7 +672,7 @@ export default function SalesOrderDetails() {
         doc.lastAutoTable.finalY + 12;
 
       if (
-        finalY + 65 >
+        finalY + 73 >
         pageHeight - 20
       ) {
         doc.addPage();
@@ -693,6 +683,11 @@ export default function SalesOrderDetails() {
       doc.setFontSize(11);
       doc.setFont("helvetica", "normal");
 
+      if (order.freight > 0) {
+        doc.text("Freight:", 115, finalY);
+        doc.text(pdfMoney(order.freight), pageWidth - 14, finalY, { align: "right" });
+        finalY += 8;
+      }
       doc.text("Subtotal:", 115, finalY);
 
       doc.text(
@@ -703,7 +698,7 @@ export default function SalesOrderDetails() {
       );
 
       doc.text(
-        `GST (${gst}%):`,
+        order.items?.length ? "GST:" : `GST (${gst}%):`,
         115,
         finalY + 8
       );
@@ -1026,10 +1021,12 @@ export default function SalesOrderDetails() {
 
           {!loading && order && (
             <>
+              <OrderWorkspace key={id} tab={tab} setTab={setTab} order={order} admin={isAdmin} api={API} auth={getAuthConfig}
+                update={patch=>setOrder(prev=>prev?._id===id?{...prev,...patch}:prev)} reload={()=>setRefresh(n=>n+1)}/>
 
               {/* Approval Summary */}
 
-              <div className="max-w-5xl mx-auto mb-6 no-print">
+              <div hidden={tab!=="Approval" && tab!=="Order"} className="max-w-5xl mx-auto mb-6 no-print">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
                   <div className="bg-white border border-gray-200 rounded-xl p-5">
@@ -1200,7 +1197,7 @@ export default function SalesOrderDetails() {
               {/* Printable Sales Order Document */}
 
               <div
-                id="order-print"
+                id="order-print" style={{display:tab==="Order"?undefined:"none"}}
                 className="max-w-5xl mx-auto bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm"
               >
 
@@ -1265,7 +1262,7 @@ export default function SalesOrderDetails() {
                           />
 
                           <span className="font-semibold">
-                            {order.customer}
+                            {order.customerId?<button className="text-purple-700" onClick={()=>navigate("/contacts/"+(order.customerId._id||order.customerId))}>{order.customer}</button>:order.customer}
                           </span>
                         </div>
 
@@ -1454,27 +1451,12 @@ export default function SalesOrderDetails() {
                       </thead>
 
                       <tbody>
-                        <tr className="border-b border-gray-100">
-                          <td className="p-4">
-                            1
-                          </td>
-
-                          <td className="p-4 font-medium">
-                            {order.product}
-                          </td>
-
-                          <td className="p-4 text-center">
-                            {order.quantity}
-                          </td>
-
-                          <td className="p-4 text-right">
-                            {money(order.price)}
-                          </td>
-
-                          <td className="p-4 text-right font-semibold">
-                            {money(subtotal)}
-                          </td>
-                        </tr>
+                        {products.map((p,i)=><tr key={i} className="border-b border-gray-100 [&>td]:p-4">
+                          <td>{i+1}</td><td>{p.product}<small className="block">{p.sku} {p.unit}</small></td>
+                          <td className="text-center">{p.quantity}</td>
+                          <td className="text-right">{money(p.price)}</td>
+                          <td className="text-right">{money(p.base/100)}</td>
+                        </tr>)}
                       </tbody>
                     </table>
                   </div>
@@ -1491,8 +1473,9 @@ export default function SalesOrderDetails() {
                         </span>
                       </div>
 
+                      {order.freight > 0 && <div className="flex justify-between"><span>Freight</span>{money(order.freight)}</div>}
                       <div className="flex justify-between text-gray-600">
-                        <span>GST ({gst}%)</span>
+                        <span>{order.items?.length ? "GST" : "GST ("+gst+"%)"}</span>
 
                         <span className="font-medium">
                           {money(gstAmount)}
@@ -1562,7 +1545,7 @@ export default function SalesOrderDetails() {
 
               {/* Approval History */}
 
-              <div className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-xl p-6 mt-6 no-print">
+              <div hidden={tab!=="Approval"} className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-xl p-6 mt-6 no-print">
 
                 <div className="flex items-center gap-3 mb-6">
                   <div className="bg-purple-100 text-purple-700 p-3 rounded-lg">

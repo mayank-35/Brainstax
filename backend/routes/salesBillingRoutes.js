@@ -136,6 +136,9 @@ function validateOrderApproval(order) {
     );
   }
 
+  if (order.items?.length || order.cancellation?.state === "Requested") {
+    throw apiError("Use the order's line billing workflow or resolve its cancellation first.",409);
+  }
   if (order.status === "Cancelled") {
     throw apiError(
       "Cannot generate invoice for a cancelled order."
@@ -227,6 +230,7 @@ function getOrderGST(order, quotation) {
 // ========================================
 
 function calculateAmounts(order, gst) {
+  if (order.installments?.length) return require("../services/pricing").invoiceAmounts(order);
   const subtotal = roundAmount(
     Number(order.quantity) *
       Number(order.price)
@@ -377,10 +381,7 @@ function calculateReturnSummary(
 
   // Received Amount
 
-  const receivedAmount =
-    invoice.status === "Paid"
-      ? amounts.totalAmount
-      : 0;
+  const receivedAmount = require("../services/pricing").received(invoice,amounts.totalAmount);
 
   // Net Received Amount
 
@@ -1106,6 +1107,7 @@ router.put("/:id", async (req, res) => {
           ...req.accessScope,
         }).session(session);
 
+      if (invoice?.installments?.length) throw apiError("Use the order billing workflow.",409);
       if (!invoice) {
         throw apiError(
           "Invoice not found.",
@@ -1307,6 +1309,7 @@ router.delete("/:id", async (req, res) => {
           ...req.accessScope,
         }).session(session);
 
+      if (invoice?.installments?.length) throw apiError("Use the order billing workflow.",409);
       if (!invoice) {
         throw apiError(
           "Invoice not found.",

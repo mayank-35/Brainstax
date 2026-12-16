@@ -1,5 +1,8 @@
+import { useEffect, useRef } from "react";
+
 import {
   LayoutDashboard,
+  ClipboardCheck,
   Users,
   ShoppingCart,
   Truck,
@@ -15,7 +18,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import { NavLink, useNavigate } from "react-router-dom";
+import {
+  NavLink,
+  useNavigate,
+  useLocation,
+} from "react-router-dom";
 
 // ========================================
 // GET LOGGED-IN USER
@@ -36,18 +43,49 @@ function getCurrentUser() {
     return storedUser
       ? JSON.parse(storedUser)
       : null;
-
   } catch {
     return null;
   }
 }
 
+// ========================================
+// MAIN SIDEBAR
+// ========================================
+
 export default function Sidebar() {
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const navRef = useRef(null);
 
   const currentUser = getCurrentUser();
 
   const isAdmin = currentUser?.role === "Admin";
+
+  // ========================================
+  // KEEP ACTIVE MODULE VISIBLE
+  // ========================================
+
+  useEffect(() => {
+    const nav = navRef.current;
+
+    if (!nav) return;
+
+    const activeLink = nav.querySelector(
+      '[aria-current="page"]'
+    );
+
+    if (!activeLink) return;
+
+    const navRect = nav.getBoundingClientRect();
+    const linkRect = activeLink.getBoundingClientRect();
+
+    if (linkRect.top < navRect.top) {
+      nav.scrollTop -= navRect.top - linkRect.top;
+    } else if (linkRect.bottom > navRect.bottom) {
+      nav.scrollTop += linkRect.bottom - navRect.bottom;
+    }
+  }, [location.pathname]);
 
   // ========================================
   // LOGOUT
@@ -100,6 +138,11 @@ export default function Sidebar() {
       path: "/sales-orders",
     },
     {
+      name: "Proforma Invoices",
+      icon: Receipt,
+      path: "/proformas",
+    },
+    {
       name: "Sales Billing",
       icon: Receipt,
       path: "/sales-billing",
@@ -120,9 +163,19 @@ export default function Sidebar() {
       path: "/rental-movement",
     },
     {
-      name: "Contacts",
+      name: "Companies",
+      icon: Users,
+      path: "/companies",
+    },
+    {
+      name: "Contact Book",
       icon: ContactRound,
       path: "/contacts",
+    },
+    {
+      name: "My Tasks",
+      icon: ClipboardCheck,
+      path: "/tasks",
     },
     {
       name: "Service Tickets",
@@ -143,26 +196,71 @@ export default function Sidebar() {
       : []),
   ];
 
+  // ========================================
+  // NAVIGATION STYLING
+  // ========================================
+
   const linkClass = ({ isActive }) =>
-    `flex items-center justify-center p-3 rounded-lg cursor-pointer transition-colors ${
-      isActive
-        ? "bg-white text-purple-800"
-        : "hover:bg-white/20"
-    }`;
+    `flex items-center justify-center
+     w-12 h-12 shrink-0 rounded-xl
+     cursor-pointer transition-colors duration-200
+     focus-visible:outline focus-visible:outline-2
+     focus-visible:outline-white
+     ${
+       isActive
+         ? "bg-white text-purple-800 shadow-sm"
+         : "text-white hover:bg-white/20"
+     }`;
+
+  // ========================================
+  // SIDEBAR UI
+  // ========================================
 
   return (
-    <aside className="w-20 bg-gradient-to-b from-[#650ba3] to-[#410775] text-white h-screen sticky top-0 flex flex-col items-center py-6 shrink-0">
-
+    <aside
+      className="
+        w-20
+        h-screen h-[100dvh]
+        sticky top-0
+        shrink-0
+        flex flex-col items-center
+        bg-gradient-to-b
+        from-[#650ba3] to-[#410775]
+        text-white
+        overflow-hidden
+      "
+    >
       {/* Logo */}
 
-      <div className="text-4xl font-bold mb-6">
-        b
+      <div className="w-full h-20 shrink-0 flex items-center justify-center">
+        <NavLink
+          to="/dashboard"
+          title="Brainstax Dashboard"
+          aria-label="Brainstax Dashboard"
+          className="text-4xl font-bold select-none"
+        >
+          b
+        </NavLink>
       </div>
 
       {/* Main Navigation */}
 
-      <nav className="flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto">
-
+      <nav
+        ref={navRef}
+        aria-label="Main navigation"
+        className="
+          w-full
+          flex-1 min-h-0
+          flex flex-col items-center
+          gap-2 py-2
+          overflow-y-auto
+          overflow-x-hidden
+          overscroll-contain
+          [scrollbar-width:none]
+          [-ms-overflow-style:none]
+          [&::-webkit-scrollbar]:hidden
+        "
+      >
         {menu.map(({ name, icon: Icon, path }) => (
           <NavLink
             key={name}
@@ -171,15 +269,28 @@ export default function Sidebar() {
             aria-label={name}
             className={linkClass}
           >
-            <Icon size={22} />
+            <Icon
+              size={22}
+              strokeWidth={1.9}
+              className="shrink-0"
+            />
           </NavLink>
         ))}
-
       </nav>
 
-      {/* Settings and Logout */}
+      {/* Bottom Navigation */}
 
-      <div className="mt-auto pt-4 flex flex-col items-center gap-2">
+      <div
+        className="
+          w-full shrink-0
+          flex flex-col items-center
+          gap-2
+          pt-3 pb-4
+          border-t border-white/10
+          bg-[#410775]/30
+        "
+      >
+        {/* Settings */}
 
         <NavLink
           to="/settings"
@@ -187,21 +298,39 @@ export default function Sidebar() {
           aria-label="Settings"
           className={linkClass}
         >
-          <Settings size={22} />
+          <Settings
+            size={22}
+            strokeWidth={1.9}
+          />
         </NavLink>
+
+        {/* Logout */}
 
         <button
           type="button"
           onClick={handleLogout}
           title="Logout"
           aria-label="Logout"
-          className="p-3 rounded-lg hover:bg-white/20 hover:text-red-300 transition-colors cursor-pointer"
+          className="
+            w-12 h-12 shrink-0
+            flex items-center justify-center
+            rounded-xl
+            text-white
+            hover:bg-white/20
+            hover:text-red-300
+            transition-colors duration-200
+            cursor-pointer
+            focus-visible:outline
+            focus-visible:outline-2
+            focus-visible:outline-white
+          "
         >
-          <LogOut size={22} />
+          <LogOut
+            size={22}
+            strokeWidth={1.9}
+          />
         </button>
-
       </div>
-
     </aside>
   );
 }

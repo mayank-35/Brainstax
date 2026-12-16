@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useEffectEvent, useState, useEffect, useRef } from "react";
+import { useRecord } from "../components/recordApi";
+import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
+
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
 
@@ -15,6 +17,8 @@ import {
   CheckCircle,
   AlertCircle,
   RefreshCw,
+  ShieldAlert,
+  Eye,
 } from "lucide-react";
 
 // ========================================
@@ -22,7 +26,8 @@ import {
 // ========================================
 
 const BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
+  import.meta.env.VITE_API_URL ||
+  "http://localhost:5000"
 )
   .replace(/\/+$/, "")
   .replace(/\/api$/, "");
@@ -39,7 +44,7 @@ const getAuthConfig = () => ({
 });
 
 // ========================================
-// DEFAULT FORM AND HELPERS
+// DEFAULT FORM
 // ========================================
 
 const emptyForm = {
@@ -48,45 +53,15 @@ const emptyForm = {
   subject: "",
   description: "",
   assignedTo: "",
+  assignedUserId: "",
+  issueType: "Other",
+  orderId: "",
+  due: "",
   priority: "Medium",
   status: "Open",
   date: "",
+  updatedAt: "",
 };
-
-const formatDate = (date) =>
-  date ? String(date).slice(0, 10) : "";
-
-const ticketId = (id) =>
-  `ST-${String(id || "").slice(-6).toUpperCase()}`;
-
-const getToday = () => {
-  const now = new Date();
-
-  const year = now.getFullYear();
-
-  const month = String(
-    now.getMonth() + 1
-  ).padStart(2, "0");
-
-  const day = String(
-    now.getDate()
-  ).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-};
-
-function isValidDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
-  }
-
-  const date = new Date(`${value}T00:00:00Z`);
-
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
-  );
-}
 
 const statuses = [
   "Open",
@@ -100,6 +75,18 @@ const priorities = [
   "Medium",
   "High",
   "Urgent",
+];
+
+const issueTypes = [
+  "Installation",
+  "Maintenance",
+  "Repair",
+  "Product Issue",
+  "Delivery Issue",
+  "Billing Issue",
+  "Technical Support",
+  "Customer Complaint",
+  "Other",
 ];
 
 const statusColors = {
@@ -117,7 +104,72 @@ const priorityColors = {
 };
 
 const inputClass =
-  "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700 disabled:bg-gray-100";
+  "w-full rounded-lg border border-gray-300 p-3 text-sm outline-none focus:border-purple-700 disabled:bg-gray-100";
+
+const formatDate = (date) =>
+  date ? String(date).slice(0, 10) : "";
+
+const ticketId = (id) =>
+  `ST-${String(id || "").slice(-6).toUpperCase()}`;
+
+const getToday = () => {
+  const now = new Date();
+
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+
+function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return (
+    Number.isFinite(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
+}
+
+function isActive(ticket) {
+  return ["Open", "In Progress"].includes(
+    ticket.status
+  );
+}
+
+function isOverdue(ticket) {
+  return (
+    isActive(ticket) &&
+    Boolean(ticket.due) &&
+    new Date(ticket.due).getTime() < Date.now()
+  );
+}
+
+// ========================================
+// FORM FIELD
+// ========================================
+
+function Field({ label, required, children }) {
+  return (
+    <label className="block space-y-2">
+      <span className="text-sm font-medium text-gray-700">
+        {label}
+
+        {required && (
+          <span className="ml-1 text-red-500">
+            *
+          </span>
+        )}
+      </span>
+
+      {children}
+    </label>
+  );
+}
 
 // ========================================
 // SERVICE TICKETS COMPONENT
@@ -128,7 +180,20 @@ export default function ServiceTickets() {
 
   const isAdmin = user?.role === "Admin";
 
+  const userId = user?._id || user?.id;
+
+  const { record: people } = useRecord(
+    "/quotations/assignees",
+    "users"
+  );
+
+  const { record: orders } = useRecord(
+    "/sales-orders",
+    "orders"
+  );
+
   const [tickets, setTickets] = useState([]);
+
   const [search, setSearch] = useState("");
 
   const [statusFilter, setStatusFilter] =
@@ -137,30 +202,46 @@ export default function ServiceTickets() {
   const [priorityFilter, setPriorityFilter] =
     useState("All");
 
-  const [showModal, setShowModal] = useState(false);
-  const [editingId, setEditingId] = useState(null);
+  const [specialFilter, setSpecialFilter] =
+    useState("All");
+
+  const [showModal, setShowModal] =
+    useState(false);
+
+  const [editingId, setEditingId] =
+    useState(null);
 
   const [form, setForm] = useState({
     ...emptyForm,
   });
 
   const [loading, setLoading] = useState(true);
+
   const [saving, setSaving] = useState(false);
-  const [deletingId, setDeletingId] = useState(null);
+
+  const [deletingId, setDeletingId] =
+    useState(null);
 
   const [error, setError] = useState("");
+
   const [success, setSuccess] = useState("");
 
   const savingRef = useRef(false);
+
   const deletingRef = useRef(false);
 
   // ========================================
   // FETCH SERVICE TICKETS
   // ========================================
 
-  async function fetchTickets(signal) {
+  function fetchTickets() {
     setLoading(true);
     setError("");
+    return requestData();
+  }
+
+  async function requestData(signal) {
+
 
     try {
       const response = await axios.get(API_URL, {
@@ -189,51 +270,96 @@ export default function ServiceTickets() {
     }
   }
 
+  const loadInitial = useEffectEvent(requestData);
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchTickets(controller.signal);
+    loadInitial(controller.signal);
 
     return () => controller.abort();
   }, []);
 
   // ========================================
+  // PERMISSIONS
+  // ========================================
+
+  function canEdit(ticket) {
+    return (
+      isActive(ticket) &&
+      (
+        isAdmin ||
+        String(ticket.createdBy) === String(userId)
+      )
+    );
+  }
+
+  function canDelete(ticket) {
+    return (
+      isAdmin &&
+      ticket.status === "Open" &&
+      !ticket.isEscalated &&
+      !ticket.taskSummary?.total &&
+      !ticket.attachments?.length &&
+      !ticket.resolutionHistory?.length
+    );
+  }
+
+  // ========================================
   // SEARCH AND FILTERS
   // ========================================
 
-  const filteredTickets = tickets.filter((ticket) => {
-    const matchesSearch = [
-      ticketId(ticket._id),
-      ticket.customer,
-      ticket.company,
-      ticket.subject,
-      ticket.description,
-      ticket.assignedTo,
-      ticket.priority,
-      ticket.status,
-    ].some((value) =>
-      String(value || "")
-        .toLowerCase()
-        .includes(search.trim().toLowerCase())
-    );
+  const filteredTickets = tickets.filter(
+    (ticket) => {
+      const matchesSearch = [
+        ticketId(ticket._id),
+        ticket.customer,
+        ticket.company,
+        ticket.subject,
+        ticket.description,
+        ticket.assignedTo,
+        ticket.priority,
+        ticket.status,
+        ticket.issueType,
+      ].some((value) =>
+        String(value || "")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase())
+      );
 
-    const matchesStatus =
-      statusFilter === "All" ||
-      ticket.status === statusFilter;
+      const matchesStatus =
+        statusFilter === "All" ||
+        ticket.status === statusFilter;
 
-    const matchesPriority =
-      priorityFilter === "All" ||
-      ticket.priority === priorityFilter;
+      const matchesPriority =
+        priorityFilter === "All" ||
+        ticket.priority === priorityFilter;
 
-    return (
-      matchesSearch &&
-      matchesStatus &&
-      matchesPriority
-    );
-  });
+      const matchesSpecial =
+        specialFilter === "All" ||
+        (
+          specialFilter === "Overdue" &&
+          isOverdue(ticket)
+        ) ||
+        (
+          specialFilter === "Escalated" &&
+          ticket.isEscalated
+        ) ||
+        (
+          specialFilter === "Reopened" &&
+          Number(ticket.reopenCount || 0) > 0
+        );
+
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesPriority &&
+        matchesSpecial
+      );
+    }
+  );
 
   // ========================================
-  // CREATE TICKET MODAL
+  // CREATE TICKET
   // ========================================
 
   function addTicket() {
@@ -248,6 +374,9 @@ export default function ServiceTickets() {
     setForm({
       ...emptyForm,
       date: getToday(),
+      status: "Open",
+      assignedUserId: userId || "",
+      assignedTo: user?.name || "",
     });
 
     setEditingId(null);
@@ -257,14 +386,15 @@ export default function ServiceTickets() {
   }
 
   // ========================================
-  // EDIT TICKET MODAL
+  // EDIT TICKET
   // ========================================
 
   function editTicket(ticket) {
     if (
       savingRef.current ||
       deletingRef.current ||
-      loading
+      loading ||
+      !canEdit(ticket)
     ) {
       return;
     }
@@ -275,9 +405,14 @@ export default function ServiceTickets() {
       subject: ticket.subject || "",
       description: ticket.description || "",
       assignedTo: ticket.assignedTo || "",
+      assignedUserId: ticket.assignedUserId || "",
+      issueType: ticket.issueType || "Other",
+      orderId: ticket.orderId || "",
+      due: formatDate(ticket.due),
       priority: ticket.priority || "Medium",
       status: ticket.status || "Open",
       date: formatDate(ticket.date),
+      updatedAt: ticket.updatedAt || "",
     });
 
     setEditingId(ticket._id);
@@ -285,10 +420,6 @@ export default function ServiceTickets() {
     setSuccess("");
     setShowModal(true);
   }
-
-  // ========================================
-  // CLOSE MODAL
-  // ========================================
 
   function closeModal() {
     if (savingRef.current) return;
@@ -300,7 +431,7 @@ export default function ServiceTickets() {
   }
 
   // ========================================
-  // HANDLE FORM CHANGE
+  // FORM CHANGE
   // ========================================
 
   function handleChange(e) {
@@ -315,21 +446,67 @@ export default function ServiceTickets() {
   }
 
   // ========================================
-  // DELETE SERVICE TICKET
+  // EMPLOYEE ASSIGNMENT
+  // ========================================
+
+  function handleAssignee(e) {
+    const id = e.target.value;
+
+    const person = (people || []).find(
+      (item) => String(item._id) === id
+    );
+
+    setForm((old) => ({
+      ...old,
+      assignedUserId: id,
+      assignedTo:
+        person?.name ||
+        (
+          id === String(userId)
+            ? user?.name || ""
+            : ""
+        ),
+    }));
+  }
+
+  // ========================================
+  // LINK SALES ORDER
+  // ========================================
+
+  function handleOrderChange(e) {
+    const id = e.target.value;
+
+    const order = (orders || []).find(
+      (item) => String(item._id) === id
+    );
+
+    setForm((old) => ({
+      ...old,
+      orderId: id,
+      customer: order?.customer || old.customer,
+      company: order?.company || old.company,
+    }));
+  }
+
+  // ========================================
+  // DELETE TICKET
   // ========================================
 
   async function deleteTicket(ticket) {
     if (
       deletingRef.current ||
       savingRef.current ||
-      loading
+      loading ||
+      !canDelete(ticket)
     ) {
       return;
     }
 
     if (
       !window.confirm(
-        `Delete service ticket ${ticketId(ticket._id)}?`
+        `Delete service ticket ${ticketId(
+          ticket._id
+        )}?`
       )
     ) {
       return;
@@ -361,10 +538,6 @@ export default function ServiceTickets() {
         err.response?.data?.message ||
           "Failed to delete service ticket."
       );
-
-      if ([401, 403].includes(err.response?.status)) {
-        setTickets([]);
-      }
     } finally {
       deletingRef.current = false;
       setDeletingId(null);
@@ -372,7 +545,7 @@ export default function ServiceTickets() {
   }
 
   // ========================================
-  // CREATE OR UPDATE TICKET
+  // SAVE TICKET
   // ========================================
 
   async function saveTicket(e) {
@@ -394,12 +567,17 @@ export default function ServiceTickets() {
       subject: form.subject.trim(),
       description: form.description.trim(),
       assignedTo: form.assignedTo.trim(),
+      assignedUserId: form.assignedUserId,
+      issueType: form.issueType,
+      orderId: form.orderId,
+      due: form.due || null,
       priority: form.priority,
-      status: form.status,
       date: form.date,
-    };
 
-    // Required field validation
+      ...(editingId
+        ? { updatedAt: form.updatedAt }
+        : { status: "Open" }),
+    };
 
     if (
       !payload.customer ||
@@ -409,28 +587,34 @@ export default function ServiceTickets() {
       !payload.assignedTo ||
       !payload.date
     ) {
-      setError("Please fill all required fields.");
+      setError(
+        "Please fill all required fields."
+      );
+
       return;
     }
-
-    // Date validation
 
     if (!isValidDate(payload.date)) {
       setError("Please select a valid date.");
       return;
     }
 
-    // Priority validation
+    if (
+      payload.due &&
+      (
+        !isValidDate(payload.due) ||
+        payload.due < payload.date
+      )
+    ) {
+      setError(
+        "Due date cannot precede the ticket date."
+      );
 
-    if (!priorities.includes(payload.priority)) {
-      setError("Invalid ticket priority.");
       return;
     }
 
-    // Status validation
-
-    if (!statuses.includes(payload.status)) {
-      setError("Invalid ticket status.");
+    if (!priorities.includes(payload.priority)) {
+      setError("Invalid ticket priority.");
       return;
     }
 
@@ -482,11 +666,14 @@ export default function ServiceTickets() {
           "Failed to save service ticket."
       );
 
-      if ([401, 403].includes(err.response?.status)) {
+      if (
+        [401, 403].includes(
+          err.response?.status
+        )
+      ) {
         setTickets([]);
         setShowModal(false);
         setEditingId(null);
-        setForm({ ...emptyForm });
       }
     } finally {
       savingRef.current = false;
@@ -504,6 +691,7 @@ export default function ServiceTickets() {
       value: tickets.length,
       icon: Ticket,
       color: "bg-purple-100 text-purple-700",
+      filter: "All",
     },
     {
       title: "Open Tickets",
@@ -512,6 +700,7 @@ export default function ServiceTickets() {
       ).length,
       icon: AlertCircle,
       color: "bg-blue-100 text-blue-700",
+      filter: "Open",
     },
     {
       title: "In Progress",
@@ -520,6 +709,7 @@ export default function ServiceTickets() {
       ).length,
       icon: Clock,
       color: "bg-yellow-100 text-yellow-700",
+      filter: "In Progress",
     },
     {
       title: "Resolved Tickets",
@@ -528,6 +718,7 @@ export default function ServiceTickets() {
       ).length,
       icon: CheckCircle,
       color: "bg-green-100 text-green-700",
+      filter: "Resolved",
     },
     {
       title: "Closed Tickets",
@@ -536,23 +727,73 @@ export default function ServiceTickets() {
       ).length,
       icon: CheckCircle,
       color: "bg-gray-100 text-gray-700",
+      filter: "Closed",
+    },
+    {
+      title: "Overdue Tickets",
+      value: tickets.filter(isOverdue).length,
+      icon: Clock,
+      color: "bg-red-100 text-red-700",
+      special: "Overdue",
+    },
+    {
+      title: "Escalated Tickets",
+      value: tickets.filter(
+        (t) => t.isEscalated
+      ).length,
+      icon: ShieldAlert,
+      color: "bg-orange-100 text-orange-700",
+      special: "Escalated",
     },
   ];
 
+  function selectCard(stat) {
+    setSearch("");
+    setPriorityFilter("All");
+    setStatusFilter(stat.filter || "All");
+    setSpecialFilter(stat.special || "All");
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("All");
+    setPriorityFilter("All");
+    setSpecialFilter("All");
+  }
+
+  const assignees = [...(people || [])];
+
+  if (
+    userId &&
+    !assignees.some(
+      (person) =>
+        String(person._id) === String(userId)
+    )
+  ) {
+    assignees.push({
+      _id: userId,
+      name: user?.name || "Current User",
+    });
+  }
+
+  // ========================================
+  // PAGE UI
+  // ========================================
+
   return (
-    <div className="flex min-h-screen bg-[#f4f5f9]">
+    <div className="flex min-h-screen bg-[#f5f6fa]">
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
 
         <Navbar />
 
-        <main className="p-6">
+        <main className="space-y-6 p-4 md:p-6">
 
-          {/* PAGE HEADING */}
+          {/* PAGE HEADER */}
 
-          <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
 
             <div>
 
@@ -560,30 +801,28 @@ export default function ServiceTickets() {
                 Service Tickets
               </h1>
 
-              <p className="text-sm text-gray-500 mt-2">
-                {isAdmin
-                  ? "Manage all organization complaints, service requests and support tickets."
-                  : "Manage your customer complaints, service requests and support tickets."}
+              <p className="mt-1 text-sm text-gray-500">
+                Manage customer issues, service requests
+                and ticket resolutions.
               </p>
 
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex gap-3">
 
               <button
+                type="button"
                 onClick={() => fetchTickets()}
                 disabled={
-                  loading ||
-                  saving ||
-                  Boolean(deletingId)
+                  loading || saving || Boolean(deletingId)
                 }
-                title="Refresh Tickets"
-                className="flex items-center gap-2 bg-white border border-gray-300 text-gray-700 px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm hover:bg-gray-50 disabled:opacity-50"
               >
-
                 <RefreshCw
-                  size={18}
-                  className={loading ? "animate-spin" : ""}
+                  size={17}
+                  className={
+                    loading ? "animate-spin" : ""
+                  }
                 />
 
                 Refresh
@@ -591,18 +830,16 @@ export default function ServiceTickets() {
               </button>
 
               <button
+                type="button"
                 onClick={addTicket}
                 disabled={
-                  loading ||
-                  saving ||
-                  Boolean(deletingId)
+                  loading || saving || Boolean(deletingId)
                 }
-                className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-900 text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 rounded-lg bg-[#6a0dad] px-5 py-2.5 text-sm text-white hover:bg-purple-800 disabled:opacity-50"
               >
+                <Plus size={19} />
 
-                <Plus size={18} />
-
-                Create Ticket
+                New Ticket
 
               </button>
 
@@ -610,130 +847,97 @@ export default function ServiceTickets() {
 
           </div>
 
-          {/* ERROR MESSAGE */}
+          {/* ALERT MESSAGES */}
 
           {error && !showModal && (
-
-            <div className="flex items-center justify-between gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-lg mb-5">
-
-              <div className="flex items-center gap-2">
-
-                <AlertCircle size={19} />
-
-                <span>{error}</span>
-
-              </div>
-
-              <button
-                onClick={() => setError("")}
-                aria-label="Dismiss error"
-                className="cursor-pointer"
-              >
-
-                <X size={18} />
-
-              </button>
-
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+            >
+              {error}
             </div>
-
           )}
 
-          {/* SUCCESS MESSAGE */}
-
           {success && (
-
-            <div className="flex items-center justify-between gap-3 bg-green-50 border border-green-200 text-green-700 p-4 rounded-lg mb-5">
-
-              <div className="flex items-center gap-2">
-
-                <CheckCircle size={19} />
-
-                <span>{success}</span>
-
-              </div>
-
-              <button
-                onClick={() => setSuccess("")}
-                aria-label="Dismiss success message"
-                className="cursor-pointer"
-              >
-
-                <X size={18} />
-
-              </button>
-
+            <div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+              {success}
             </div>
-
           )}
 
           {/* SUMMARY CARDS */}
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
 
-            {stats.map(({ title, value, icon: Icon, color }) => (
+            {stats.map((stat) => {
+              const Icon = stat.icon;
 
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
+              return (
+                <button
+                  type="button"
+                  key={stat.title}
+                  onClick={() => selectCard(stat)}
+                  className="rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-purple-400 hover:shadow-sm"
+                >
 
-                <div className="flex justify-between items-center gap-2">
+                  <div className="flex items-center justify-between gap-2">
 
-                  <p className="text-sm text-gray-500">
-                    {title}
-                  </p>
+                    <p className="text-xs font-medium text-gray-500">
+                      {stat.title}
+                    </p>
 
-                  <div className={`p-2 rounded-lg ${color}`}>
-
-                    <Icon size={20} />
+                    <div
+                      className={`rounded-lg p-2 ${stat.color}`}
+                    >
+                      <Icon size={19} />
+                    </div>
 
                   </div>
 
-                </div>
+                  <h2 className="mt-4 text-3xl font-semibold text-purple-800">
+                    {loading ? "..." : stat.value}
+                  </h2>
 
-                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
-
-                  {loading ? "..." : value}
-
-                </h2>
-
-              </div>
-
-            ))}
+                </button>
+              );
+            })}
 
           </div>
 
-          {/* SERVICE TICKETS TABLE */}
+          {/* TICKET TABLE */}
 
-          <div className="bg-white rounded-xl border border-gray-200">
+          <section className="rounded-xl border border-gray-200 bg-white">
 
-            <div className="flex flex-wrap justify-between items-center gap-4 p-5">
+            <div className="space-y-4 p-5">
 
-              <div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
 
-                <h2 className="font-semibold text-gray-800">
+                <div>
 
-                  {isAdmin
-                    ? "All Service Tickets"
-                    : "My Service Tickets"}
+                  <h2 className="font-semibold text-gray-800">
+                    {isAdmin
+                      ? "All Service Tickets"
+                      : "My Service Tickets"}
+                  </h2>
 
-                </h2>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {isAdmin
+                      ? "Organization service tickets"
+                      : "Tickets created by or assigned to you"}
+                  </p>
 
-                <p className="text-xs text-gray-500 mt-1">
+                </div>
 
-                  {isAdmin
-                    ? "Organization service tickets"
-                    : "Service tickets created by you"}
-
-                </p>
+                <span className="text-sm text-gray-500">
+                  {filteredTickets.length} tickets
+                </span>
 
               </div>
 
+              {/* FILTERS */}
+
               <div className="flex flex-wrap gap-3">
 
-                {/* SEARCH */}
-
-                <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2">
+                <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-lg border border-gray-300 px-3 py-2">
 
                   <Search
                     size={18}
@@ -746,19 +950,17 @@ export default function ServiceTickets() {
                       setSearch(e.target.value)
                     }
                     placeholder="Search tickets..."
-                    className="outline-none text-sm"
+                    className="w-full text-sm outline-none"
                   />
 
                 </div>
-
-                {/* STATUS FILTER */}
 
                 <select
                   value={statusFilter}
                   onChange={(e) =>
                     setStatusFilter(e.target.value)
                   }
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
                 >
 
                   <option value="All">
@@ -766,26 +968,19 @@ export default function ServiceTickets() {
                   </option>
 
                   {statuses.map((status) => (
-
-                    <option
-                      key={status}
-                      value={status}
-                    >
+                    <option key={status} value={status}>
                       {status}
                     </option>
-
                   ))}
 
                 </select>
-
-                {/* PRIORITY FILTER */}
 
                 <select
                   value={priorityFilter}
                   onChange={(e) =>
                     setPriorityFilter(e.target.value)
                   }
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
                 >
 
                   <option value="All">
@@ -793,17 +988,49 @@ export default function ServiceTickets() {
                   </option>
 
                   {priorities.map((priority) => (
-
                     <option
                       key={priority}
                       value={priority}
                     >
                       {priority}
                     </option>
-
                   ))}
 
                 </select>
+
+                <select
+                  value={specialFilter}
+                  onChange={(e) =>
+                    setSpecialFilter(e.target.value)
+                  }
+                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                >
+
+                  <option value="All">
+                    All Tickets
+                  </option>
+
+                  <option value="Overdue">
+                    Overdue
+                  </option>
+
+                  <option value="Escalated">
+                    Escalated
+                  </option>
+
+                  <option value="Reopened">
+                    Reopened
+                  </option>
+
+                </select>
+
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="rounded-lg border border-purple-200 px-4 py-2 text-sm text-purple-700 hover:bg-purple-50"
+                >
+                  Clear Filters
+                </button>
 
               </div>
 
@@ -813,7 +1040,7 @@ export default function ServiceTickets() {
 
             <div className="overflow-x-auto">
 
-              <table className="w-full text-sm text-left whitespace-nowrap">
+              <table className="w-full whitespace-nowrap text-left text-sm">
 
                 <thead className="bg-purple-50 text-gray-600">
 
@@ -825,20 +1052,17 @@ export default function ServiceTickets() {
                       "Subject",
                       "Assigned To",
                       "Created Date",
+                      "Due Date",
                       "Priority",
                       "Status",
                       "Actions",
                     ].map((heading) => (
-
                       <th
                         key={heading}
                         className="px-4 py-4 font-medium"
                       >
-
                         {heading}
-
                       </th>
-
                     ))}
 
                   </tr>
@@ -848,27 +1072,19 @@ export default function ServiceTickets() {
                 <tbody>
 
                   {loading ? (
-
                     <tr>
-
                       <td
-                        colSpan={8}
-                        className="text-center p-10 text-purple-700"
+                        colSpan={9}
+                        className="p-12 text-center text-purple-700"
                       >
-
                         Loading service tickets...
-
                       </td>
-
                     </tr>
-
                   ) : filteredTickets.length === 0 ? (
-
                     <tr>
-
                       <td
-                        colSpan={8}
-                        className="text-center p-12 text-gray-400"
+                        colSpan={9}
+                        className="p-12 text-center text-gray-400"
                       >
 
                         <Ticket
@@ -877,15 +1093,12 @@ export default function ServiceTickets() {
                         />
 
                         {error
-                          ? "Unable to display service tickets."
+                          ? "Unable to display tickets."
                           : "No service tickets found."}
 
                       </td>
-
                     </tr>
-
                   ) : (
-
                     filteredTickets.map((ticket) => (
 
                       <tr
@@ -895,12 +1108,14 @@ export default function ServiceTickets() {
 
                         {/* TICKET ID */}
 
-                        <td
-                          className="px-4 py-4 text-purple-700 font-medium"
-                          title={ticket._id}
-                        >
+                        <td className="px-4 py-4">
 
-                          {ticketId(ticket._id)}
+                          <Link
+                            to={`/service-tickets/${ticket._id}`}
+                            className="font-medium text-purple-700 hover:underline"
+                          >
+                            {ticketId(ticket._id)}
+                          </Link>
 
                         </td>
 
@@ -909,15 +1124,11 @@ export default function ServiceTickets() {
                         <td className="px-4 py-4">
 
                           <p className="font-medium text-gray-800">
-
                             {ticket.customer}
-
                           </p>
 
-                          <p className="text-xs text-gray-400 mt-1">
-
+                          <p className="mt-1 text-xs text-gray-500">
                             {ticket.company}
-
                           </p>
 
                         </td>
@@ -926,39 +1137,69 @@ export default function ServiceTickets() {
 
                         <td className="px-4 py-4">
 
-                          <p
-                            className="font-medium max-w-[240px] truncate"
+                          <Link
+                            to={`/service-tickets/${ticket._id}`}
+                            className="block max-w-[240px] truncate font-medium hover:text-purple-700"
                             title={ticket.subject}
                           >
-
                             {ticket.subject}
+                          </Link>
 
+                          <p className="mt-1 text-xs text-gray-500">
+                            {ticket.issueType || "Other"}
                           </p>
+
+                          {ticket.isEscalated && (
+                            <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-orange-100 px-2 py-1 text-xs text-orange-700">
+
+                              <ShieldAlert size={12} />
+
+                              Escalated
+
+                            </span>
+                          )}
+
+                          {Number(
+                            ticket.reopenCount || 0
+                          ) > 0 && (
+                            <p className="mt-1 text-xs text-purple-600">
+                              Reopened {ticket.reopenCount} time(s)
+                            </p>
+                          )}
+
+                        </td>
+
+                        {/* ASSIGNEE */}
+
+                        <td className="px-4 py-4 text-gray-600">
+                          {ticket.assignedTo || "—"}
+                        </td>
+
+                        {/* CREATED DATE */}
+
+                        <td className="px-4 py-4 text-gray-600">
+                          {formatDate(ticket.date) || "—"}
+                        </td>
+
+                        {/* DUE DATE */}
+
+                        <td className="px-4 py-4">
 
                           <p
-                            className="text-xs text-gray-400 mt-1 max-w-[240px] truncate"
-                            title={ticket.description}
+                            className={
+                              isOverdue(ticket)
+                                ? "font-medium text-red-600"
+                                : "text-gray-600"
+                            }
                           >
-
-                            {ticket.description}
-
+                            {formatDate(ticket.due) || "—"}
                           </p>
 
-                        </td>
-
-                        {/* ASSIGNED TO */}
-
-                        <td className="px-4 py-4">
-
-                          {ticket.assignedTo}
-
-                        </td>
-
-                        {/* DATE */}
-
-                        <td className="px-4 py-4">
-
-                          {formatDate(ticket.date)}
+                          {isOverdue(ticket) && (
+                            <span className="text-xs text-red-600">
+                              Overdue
+                            </span>
+                          )}
 
                         </td>
 
@@ -967,14 +1208,13 @@ export default function ServiceTickets() {
                         <td className="px-4 py-4">
 
                           <span
-                            className={`px-3 py-1 rounded-full text-xs font-medium ${
-                              priorityColors[ticket.priority] ||
-                              "bg-gray-100 text-gray-700"
+                            className={`rounded-full px-3 py-1 text-xs font-medium ${
+                              priorityColors[
+                                ticket.priority
+                              ] || "bg-gray-100"
                             }`}
                           >
-
                             {ticket.priority}
-
                           </span>
 
                         </td>
@@ -984,14 +1224,13 @@ export default function ServiceTickets() {
                         <td className="px-4 py-4">
 
                           <span
-                            className={`px-3 py-1 rounded-full text-xs font-medium ${
-                              statusColors[ticket.status] ||
-                              "bg-gray-100 text-gray-700"
+                            className={`rounded-full px-3 py-1 text-xs font-medium ${
+                              statusColors[
+                                ticket.status
+                              ] || "bg-gray-100"
                             }`}
                           >
-
                             {ticket.status}
-
                           </span>
 
                         </td>
@@ -1000,59 +1239,68 @@ export default function ServiceTickets() {
 
                         <td className="px-4 py-4">
 
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-2">
 
-                            <button
-                              onClick={() =>
-                                editTicket(ticket)
-                              }
-                              disabled={
-                                saving ||
-                                Boolean(deletingId)
-                              }
-                              className="text-purple-700 hover:text-purple-900 cursor-pointer disabled:opacity-50"
-                              title="Edit Ticket"
+                            <Link
+                              to={`/service-tickets/${ticket._id}`}
+                              title="View Ticket"
+                              aria-label="View Ticket"
+                              className="rounded-lg p-2 text-purple-700 hover:bg-purple-100"
                             >
+                              <Eye size={18} />
+                            </Link>
 
-                              <Pencil size={17} />
+                            {canEdit(ticket) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  editTicket(ticket)
+                                }
+                                title="Edit Ticket"
+                                aria-label="Edit Ticket"
+                                disabled={
+                                  saving ||
+                                  Boolean(deletingId)
+                                }
+                                className="rounded-lg p-2 text-blue-600 hover:bg-blue-100 disabled:opacity-50"
+                              >
+                                <Pencil size={17} />
+                              </button>
+                            )}
 
-                            </button>
+                            {canDelete(ticket) && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  deleteTicket(ticket)
+                                }
+                                title="Delete Ticket"
+                                aria-label="Delete Ticket"
+                                disabled={
+                                  saving ||
+                                  Boolean(deletingId)
+                                }
+                                className="rounded-lg p-2 text-red-600 hover:bg-red-100 disabled:opacity-50"
+                              >
 
-                            <button
-                              onClick={() =>
-                                deleteTicket(ticket)
-                              }
-                              disabled={
-                                saving ||
-                                Boolean(deletingId)
-                              }
-                              className="text-red-500 hover:text-red-700 cursor-pointer disabled:opacity-50"
-                              title="Delete Ticket"
-                            >
+                                {deletingId === ticket._id ? (
+                                  <RefreshCw
+                                    size={17}
+                                    className="animate-spin"
+                                  />
+                                ) : (
+                                  <Trash2 size={17} />
+                                )}
 
-                              {deletingId === ticket._id ? (
-
-                                <RefreshCw
-                                  size={17}
-                                  className="animate-spin"
-                                />
-
-                              ) : (
-
-                                <Trash2 size={17} />
-
-                              )}
-
-                            </button>
+                              </button>
+                            )}
 
                           </div>
 
                         </td>
 
                       </tr>
-
                     ))
-
                   )}
 
                 </tbody>
@@ -1061,38 +1309,43 @@ export default function ServiceTickets() {
 
             </div>
 
-            {/* TABLE FOOTER */}
-
-            <div className="border-t border-gray-100 p-4 text-sm text-gray-500">
-
+            <div className="border-t border-gray-100 p-4 text-xs text-gray-500">
               Showing {filteredTickets.length} of{" "}
-              {tickets.length} tickets
-
+              {tickets.length} service tickets
             </div>
 
-          </div>
+          </section>
 
         </main>
 
       </div>
 
-      {/* ======================================== */}
-      {/* CREATE / EDIT TICKET MODAL */}
-      {/* ======================================== */}
+      {/* ========================================
+          CREATE / EDIT TICKET MODAL
+      ======================================== */}
 
       {showModal && (
 
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
 
-          <div className="bg-white rounded-xl w-full max-w-xl p-6 max-h-[90vh] overflow-y-auto">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              editingId
+                ? "Edit Service Ticket"
+                : "Create Service Ticket"
+            }
+            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
+          >
 
             {/* MODAL HEADER */}
 
-            <div className="flex justify-between items-center mb-6">
+            <div className="flex shrink-0 items-center justify-between border-b border-gray-200 p-5">
 
               <div>
 
-                <h2 className="text-xl font-semibold text-gray-800">
+                <h2 className="text-lg font-semibold text-purple-800">
 
                   {editingId
                     ? "Edit Service Ticket"
@@ -1100,233 +1353,350 @@ export default function ServiceTickets() {
 
                 </h2>
 
-                <p className="text-sm text-gray-500 mt-1">
-
-                  {editingId
-                    ? "Update service ticket information."
-                    : "Enter customer issue and service details."}
-
+                <p className="mt-1 text-xs text-gray-500">
+                  Enter customer and service request details.
                 </p>
 
               </div>
 
               <button
+                type="button"
                 onClick={closeModal}
                 disabled={saving}
                 aria-label="Close"
-                className="text-gray-500 hover:text-gray-800 cursor-pointer disabled:opacity-50"
+                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
               >
-
                 <X size={22} />
-
               </button>
 
             </div>
 
-            {/* FORM ERROR */}
-
-            {error && (
-
-              <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-700 p-3 rounded-lg mb-4 text-sm">
-
-                <AlertCircle
-                  size={18}
-                  className="shrink-0"
-                />
-
-                {error}
-
-              </div>
-
-            )}
-
-            {/* TICKET FORM */}
+            {/* FORM */}
 
             <form
               onSubmit={saveTicket}
-              className="space-y-4"
+              className="flex min-h-0 flex-1 flex-col"
             >
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
 
-                {[
-                  ["customer", "Customer Name", "text"],
-                  ["company", "Company Name", "text"],
-                  ["subject", "Ticket Subject", "text"],
-                  ["assignedTo", "Assigned Employee", "text"],
-                  ["date", "Created Date", "date"],
-                ].map(([key, label, type]) => (
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
 
-                  <div key={key}>
+                {/* SALES ORDER */}
 
-                    <label
-                      htmlFor={`ticket-${key}`}
-                      className="block text-sm font-medium mb-2"
-                    >
+                <Field label="Related Sales Order">
 
-                      {label} *
+                  <select
+                    name="orderId"
+                    value={form.orderId}
+                    onChange={handleOrderChange}
+                    disabled={saving}
+                    className={inputClass}
+                  >
 
-                    </label>
+                    <option value="">
+                      No linked order
+                    </option>
+
+                    {form.orderId &&
+                      !(orders || []).some(
+                        (order) =>
+                          order._id === form.orderId
+                      ) && (
+                        <option value={form.orderId}>
+                          Existing linked order
+                        </option>
+                      )}
+
+                    {(orders || []).map((order) => (
+                      <option
+                        key={order._id}
+                        value={order._id}
+                      >
+                        SO-
+                        {String(order._id)
+                          .slice(-6)
+                          .toUpperCase()}
+                        {" — "}
+                        {order.customer}
+                        {" — "}
+                        {order.company}
+                      </option>
+                    ))}
+
+                  </select>
+
+                </Field>
+
+                <div className="grid gap-5 md:grid-cols-2">
+
+                  {/* CUSTOMER */}
+
+                  <Field label="Customer Name" required>
 
                     <input
-                      id={`ticket-${key}`}
-                      name={key}
-                      type={type}
-                      required
-                      disabled={saving}
-                      value={form[key]}
+                      name="customer"
+                      value={form.customer}
                       onChange={handleChange}
+                      required
+                      disabled={
+                        saving || Boolean(form.orderId)
+                      }
+                      placeholder="Enter customer name"
                       className={inputClass}
                     />
 
-                  </div>
+                  </Field>
 
-                ))}
+                  {/* COMPANY */}
 
-              </div>
+                  <Field label="Company Name" required>
 
-              {/* DESCRIPTION */}
+                    <input
+                      name="company"
+                      value={form.company}
+                      onChange={handleChange}
+                      required
+                      disabled={
+                        saving || Boolean(form.orderId)
+                      }
+                      placeholder="Enter company name"
+                      className={inputClass}
+                    />
 
-              <div>
+                  </Field>
 
-                <label
-                  htmlFor="ticket-description"
-                  className="block text-sm font-medium mb-2"
-                >
+                  {/* ISSUE TYPE */}
 
-                  Issue Description *
+                  <Field label="Issue Type" required>
 
-                </label>
+                    <select
+                      name="issueType"
+                      value={form.issueType}
+                      onChange={handleChange}
+                      disabled={saving}
+                      className={inputClass}
+                    >
 
-                <textarea
-                  id="ticket-description"
-                  name="description"
-                  required
-                  rows={4}
-                  disabled={saving}
-                  value={form.description}
-                  onChange={handleChange}
-                  placeholder="Describe the customer's issue..."
-                  className={inputClass}
-                />
+                      {form.issueType &&
+                        !issueTypes.includes(
+                          form.issueType
+                        ) && (
+                          <option value={form.issueType}>
+                            {form.issueType}
+                          </option>
+                        )}
 
-              </div>
+                      {issueTypes.map((type) => (
+                        <option key={type} value={type}>
+                          {type}
+                        </option>
+                      ))}
 
-              {/* PRIORITY AND STATUS */}
+                    </select>
 
-              <div className="grid grid-cols-2 gap-4">
+                  </Field>
 
-                <div>
+                  {/* ASSIGNED TO */}
 
-                  <label
-                    htmlFor="ticket-priority"
-                    className="block text-sm font-medium mb-2"
-                  >
+                  <Field label="Assigned To" required>
 
-                    Priority
+                    <select
+                      name="assignedUserId"
+                      value={form.assignedUserId}
+                      onChange={handleAssignee}
+                      disabled={saving || !isAdmin}
+                      className={inputClass}
+                    >
 
-                  </label>
-
-                  <select
-                    id="ticket-priority"
-                    name="priority"
-                    value={form.priority}
-                    disabled={saving}
-                    onChange={handleChange}
-                    className={inputClass}
-                  >
-
-                    {priorities.map((priority) => (
-
-                      <option
-                        key={priority}
-                        value={priority}
-                      >
-
-                        {priority}
-
+                      <option value="">
+                        {form.assignedTo ||
+                          "Select employee"}
                       </option>
 
-                    ))}
+                      {form.assignedUserId &&
+                        !assignees.some(
+                          (person) =>
+                            String(person._id) ===
+                            String(form.assignedUserId)
+                        ) && (
+                          <option
+                            value={form.assignedUserId}
+                          >
+                            {form.assignedTo}
+                          </option>
+                        )}
 
-                  </select>
+                      {assignees.map((person) => (
+                        <option
+                          key={person._id}
+                          value={person._id}
+                        >
+                          {person.name}
+                        </option>
+                      ))}
+
+                    </select>
+
+                  </Field>
+
+                  {/* PRIORITY */}
+
+                  <Field label="Priority" required>
+
+                    <select
+                      name="priority"
+                      value={form.priority}
+                      onChange={handleChange}
+                      disabled={saving}
+                      className={inputClass}
+                    >
+
+                      {priorities.map((priority) => (
+                        <option
+                          key={priority}
+                          value={priority}
+                        >
+                          {priority}
+                        </option>
+                      ))}
+
+                    </select>
+
+                  </Field>
+
+                  {/* STATUS LOCKED */}
+
+                  <Field label="Status">
+
+                    <input
+                      value={
+                        editingId
+                          ? form.status
+                          : "Open"
+                      }
+                      readOnly
+                      disabled
+                      className={inputClass}
+                    />
+
+                    <p className="text-xs text-gray-500">
+                      {editingId
+                        ? "Update status from Ticket Details."
+                        : "New tickets always start as Open."}
+                    </p>
+
+                  </Field>
+
+                  {/* TICKET DATE */}
+
+                  <Field label="Ticket Date" required>
+
+                    <input
+                      type="date"
+                      name="date"
+                      value={form.date}
+                      onChange={handleChange}
+                      required
+                      disabled={saving}
+                      className={inputClass}
+                    />
+
+                  </Field>
+
+                  {/* DUE DATE */}
+
+                  <Field label="Resolution Due Date">
+
+                    <input
+                      type="date"
+                      name="due"
+                      value={form.due}
+                      min={form.date}
+                      onChange={handleChange}
+                      disabled={saving}
+                      className={inputClass}
+                    />
+
+                  </Field>
 
                 </div>
 
-                <div>
+                {/* SUBJECT */}
 
-                  <label
-                    htmlFor="ticket-status"
-                    className="block text-sm font-medium mb-2"
-                  >
+                <Field label="Ticket Subject" required>
 
-                    Ticket Status
-
-                  </label>
-
-                  <select
-                    id="ticket-status"
-                    name="status"
-                    value={form.status}
-                    disabled={saving}
+                  <input
+                    name="subject"
+                    value={form.subject}
                     onChange={handleChange}
+                    required
+                    maxLength={200}
+                    disabled={saving}
+                    placeholder="Enter ticket subject"
                     className={inputClass}
-                  >
+                  />
 
-                    {statuses.map((status) => (
+                </Field>
 
-                      <option
-                        key={status}
-                        value={status}
-                      >
+                {/* DESCRIPTION */}
 
-                        {status}
+                <Field label="Issue Description" required>
 
-                      </option>
+                  <textarea
+                    name="description"
+                    value={form.description}
+                    onChange={handleChange}
+                    required
+                    rows={5}
+                    maxLength={4000}
+                    disabled={saving}
+                    placeholder="Describe the customer issue..."
+                    className={inputClass}
+                  />
 
-                    ))}
-
-                  </select>
-
-                </div>
+                </Field>
 
               </div>
 
-              {/* FORM BUTTONS */}
+              {/* MODAL FOOTER */}
 
-              <div className="flex justify-end gap-3 pt-4">
+              <div className="flex shrink-0 justify-end gap-3 border-t border-gray-200 bg-white p-5">
 
                 <button
                   type="button"
-                  disabled={saving}
                   onClick={closeModal}
-                  className="border border-gray-300 px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
+                  disabled={saving}
+                  className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
                 >
-
                   Cancel
-
                 </button>
 
                 <button
                   type="submit"
                   disabled={saving}
-                  className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-900 text-white px-5 py-2 rounded-lg cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-lg bg-[#6a0dad] px-6 py-2.5 text-sm text-white hover:bg-purple-800 disabled:opacity-50"
                 >
 
                   {saving && (
-
                     <RefreshCw
                       size={16}
                       className="animate-spin"
                     />
-
                   )}
 
                   {saving
                     ? "Saving..."
                     : editingId
                     ? "Update Ticket"
-                    : "Save Ticket"}
+                    : "Create Ticket"}
 
                 </button>
 
@@ -1337,7 +1707,6 @@ export default function ServiceTickets() {
           </div>
 
         </div>
-
       )}
 
     </div>

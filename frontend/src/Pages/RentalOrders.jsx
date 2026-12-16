@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useState, useEffect, useEffectEvent } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
 
 import Sidebar from "../components/Sidebar";
@@ -101,6 +101,7 @@ function calculateDays(start, end) {
 // Calculate Rental Amount
 
 function calculateAmount(order) {
+  if (order.items?.length) return order.totalAmount;
   const amount =
     calculateDays(
       order.startDate,
@@ -201,8 +202,10 @@ export default function RentalOrders() {
     }
   }
 
+  const initialLoad = useEffectEvent(fetchOrders);
   useEffect(() => {
-    fetchOrders();
+    const timer = setTimeout(()=>initialLoad(),0);
+    return ()=>clearTimeout(timer);
   }, []);
 
   // Search and Filter
@@ -218,6 +221,7 @@ export default function RentalOrders() {
         order.customer,
         order.company,
         order.product,
+        order.salespersonName,
       ].some((value) =>
         String(value || "")
           .toLowerCase()
@@ -228,7 +232,7 @@ export default function RentalOrders() {
         matchesSearch &&
         (
           filter === "All" ||
-          order.status === filter
+          (order.overdueDays>0?"Overdue":order.status) === filter
         )
       );
     }
@@ -661,8 +665,7 @@ export default function RentalOrders() {
 
                   Rental orders with linked movements
                   have protected booking details.
-                  Company, rental rate and payment
-                  status can still be updated.
+                  Use rental details for approval and billing.
 
                 </p>
 
@@ -834,7 +837,7 @@ export default function RentalOrders() {
 
                         <td className="px-4 py-4 font-medium">
 
-                          {order.customer}
+                          <Link className="text-purple-700 hover:underline" to={"/rental-orders/"+order._id}>{order.customer}</Link>
 
                           <p className="text-xs text-gray-400 mt-1">
 
@@ -872,7 +875,8 @@ export default function RentalOrders() {
 
                         <td className="px-4 py-4">
 
-                          {formatDate(order.endDate)}
+                          {formatDate(order.returnDue||order.endDate)}
+                          {order.extendedUntil && <small className="block">Extended</small>}
 
                         </td>
 
@@ -903,12 +907,12 @@ export default function RentalOrders() {
 
                           <span
                             className={`px-3 py-1 rounded-full text-xs ${
-                              statusColors[order.status] ||
+                              statusColors[order.overdueDays>0?"Overdue":order.status] ||
                               "bg-gray-100 text-gray-600"
                             }`}
                           >
 
-                            {order.status}
+                            {order.overdueDays>0?"Overdue":order.status}
 
                           </span>
 
@@ -984,7 +988,7 @@ export default function RentalOrders() {
                               onClick={() =>
                                 editOrder(order)
                               }
-                              disabled={Boolean(deletingId)}
+                              disabled={Boolean(deletingId || order.quotationId || order.approvalStatus==="Approved" || order.status!=="Pending" || order.invoices?.length || order.agreement?.status==="Signed")}
                               className="text-purple-700 hover:text-purple-900 cursor-pointer disabled:opacity-50"
                               title={
                                 order.hasMovement
@@ -1006,7 +1010,7 @@ export default function RentalOrders() {
                                 type="button"
                                 disabled
                                 className="text-gray-400 cursor-not-allowed"
-                                title="Delete locked: Rental movement is linked"
+                                title="Delete locked by rental history or status"
                               >
 
                                 <Lock size={17} />
@@ -1176,8 +1180,7 @@ export default function RentalOrders() {
 
                 <p className="text-sm text-orange-700 mt-2">
 
-                  You can still update company,
-                  rental rate and payment status.
+                  Use Billing on the order details page to record receipts.
 
                 </p>
 
@@ -1364,57 +1367,11 @@ export default function RentalOrders() {
 
                     Rental Status
 
-                    {isFieldLocked("status") && (
-
-                      <Lock
-                        size={13}
-                        className="text-gray-400"
-                      />
-
-                    )}
-
+                      <Lock size={13} className="text-gray-400"/>
                   </label>
-
-                  <select
-                    value={form.status}
-                    disabled={
-                      saving ||
-                      isFieldLocked("status")
-                    }
-                    onChange={(e) =>
-                      handleChange(
-                        "status",
-                        e.target.value
-                      )
-                    }
-                    className={
-                      isFieldLocked("status")
-                        ? lockedInputClass
-                        : inputClass
-                    }
-                  >
-
-                    <option>Pending</option>
-                    <option>Active</option>
-                    <option>Returned</option>
-                    <option>Overdue</option>
-                    <option>Cancelled</option>
-
-                  </select>
-
-                  {isFieldLocked("status") && (
-
-                    <p className="text-xs text-purple-700 mt-2">
-
-                      Status is managed through
-                      Rental Movement.
-
-                    </p>
-
-                  )}
-
+                  <input readOnly className={lockedInputClass} value={form.status}/>
+                  <p className="text-xs text-purple-700 mt-2">Managed through rental movement and returns.</p>
                 </div>
-
                 {/* Payment Status */}
 
                 <div>
@@ -1427,7 +1384,7 @@ export default function RentalOrders() {
 
                   <select
                     value={form.payment}
-                    disabled={saving}
+                    disabled
                     onChange={(e) =>
                       handleChange(
                         "payment",

@@ -88,9 +88,7 @@ const allowedOrigins = [
       ]
     : []),
 
-  "https://brainstax-pz4b.vercel.app",
-
-  process.env.FRONTEND_URL,
+  process.env.FRONTEND_URL || "https://brainstax-pz4b.vercel.app",
 ]
   .filter(Boolean)
   .map((url) =>
@@ -285,6 +283,10 @@ app.use("/api/leads", leadRoutes);
 // ========================================
 
 app.use("/api/quotations", quotationRoutes);
+app.use("/api/products", require("./routes/productRoutes"));
+app.use("/api/proformas", require("./routes/proformaRoutes"));
+app.use("/api/companies", require("./routes/companyRoutes"));
+app.use("/api/tasks", require("./routes/taskRoutes"));
 
 // ========================================
 // SALES ORDER ROUTES
@@ -396,7 +398,7 @@ app.use((error, req, res, next) => {
 
   console.error(
     "Server Error:",
-    error.message
+    isProduction ? error.name : error.message
   );
 
   // CORS Error
@@ -463,7 +465,7 @@ mongoose
       "MongoDB Connected Successfully"
     );
 
-    app.listen(PORT, "0.0.0.0", () => {
+    app.listen(PORT, process.env.BIND_HOST || "0.0.0.0", () => {
       console.log(
         `Brainstax Server running on port ${PORT}`
       );
@@ -480,7 +482,7 @@ mongoose
   .catch((error) => {
     console.error(
       "MongoDB Connection Failed:",
-      error.message
+      isProduction ? error.name : error.message
     );
 
     process.exit(1);

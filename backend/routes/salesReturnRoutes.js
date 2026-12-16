@@ -244,7 +244,8 @@ async function getReturnedQuantity(
 async function getValidInvoice(
   invoiceId,
   scope,
-  session = null
+  session = null,
+  installmentId = null
 ) {
   if (!mongoose.isValidObjectId(invoiceId)) {
     throw createError("Invalid invoice ID.");
@@ -266,7 +267,9 @@ async function getValidInvoice(
     throw createError("Invoice not found.", 404);
   }
 
-  if (invoice.status !== "Paid") {
+  if (invoice.installments?.length
+    ? !invoice.installments.some(i => i.id === installmentId && i.paidAt)
+    : invoice.status !== "Paid") {
     throw createError(
       "Only paid invoices are eligible for returns."
     );
@@ -306,7 +309,8 @@ async function getValidInvoice(
 async function lockInvoice(
   invoiceId,
   organizationId,
-  session
+  session,
+  installmentId = null
 ) {
   const result = await SalesBilling.updateOne(
     {
@@ -314,7 +318,7 @@ async function lockInvoice(
 
       organizationId,
 
-      status: "Paid",
+      ...(installmentId ? {installments:{$elemMatch:{id:installmentId,paidAt:{$exists:true}}}} : {status:"Paid"}),
     },
     {
       $inc: {
@@ -347,6 +351,7 @@ router.get("/eligible-invoices", async (req, res) => {
       ...req.accessScope,
 
       status: "Paid",
+      "installments.0": { $exists: false },
     }).sort({ createdAt: -1 });
 
     const eligibleInvoices = [];
@@ -568,6 +573,7 @@ router.post("/", async (req, res) => {
 
         session
       );
+      if (invoice.installments?.length) throw createError("Use the order's invoice lines to return products.");
 
       await lockInvoice(
         invoice._id,
@@ -746,6 +752,7 @@ router.put("/:id", async (req, res) => {
         );
       }
 
+      if (salesReturn.installmentId) throw createError("Invoice line returns cannot be edited.");
       if (salesReturn.approvalStatus === "Approved") {
         throw createError(
           "Approved sales returns cannot be edited."
@@ -900,7 +907,8 @@ router.patch(
 
             req.organizationScope,
 
-            session
+            session,
+            salesReturn.installmentId
           );
 
           await lockInvoice(
@@ -908,7 +916,8 @@ router.patch(
 
             req.organizationId,
 
-            session
+            session,
+            salesReturn.installmentId
           );
 
           const returnedQuantity =
@@ -1000,6 +1009,7 @@ router.patch(
           currentStatus === "Rejected" &&
           approvalStatus === "Pending Approval"
         ) {
+          if (salesReturn.installmentId) throw createError("Submit a new line return from the order.");
           const invoice = await getValidInvoice(
             salesReturn.invoiceId,
 

@@ -2,6 +2,24 @@ const mongoose = require("mongoose");
 
 const rentalOrderSchema = new mongoose.Schema(
   {
+    ...require("../services/recordFields")(),
+    approvalStatus: {type:String,enum:["Pending Approval","Escalated","Approved","Rejected"]},
+    salesperson:{type:mongoose.Schema.Types.ObjectId,ref:"User"},
+    salespersonName:String,
+    extendedUntil:Date,
+    extensions:{type:[mongoose.Schema.Types.Mixed],default:undefined},
+    cancellation:mongoose.Schema.Types.Mixed,
+    bankGuarantee:mongoose.Schema.Types.Mixed,
+    verification: mongoose.Schema.Types.Mixed,
+    agreement: mongoose.Schema.Types.Mixed,
+    securityInstrument: mongoose.Schema.Types.Mixed,
+    invoices: {type:[mongoose.Schema.Types.Mixed],default:[]},
+    quotationId: {type:mongoose.Schema.Types.ObjectId,ref:"Quotation"},
+    customerId: {type:mongoose.Schema.Types.ObjectId,ref:"Contact"},
+    leadId: {type:mongoose.Schema.Types.ObjectId,ref:"Lead"},
+    items:{type:[mongoose.Schema.Types.Mixed],default:undefined},
+    subtotal:Number, freight:Number, gstAmount:Number,totalAmount:Number,
+    gst:Number,freightGST:Number,freightMode:String,
     customer: {
       type: String,
       required: true,
@@ -94,6 +112,13 @@ const rentalOrderSchema = new mongoose.Schema(
     timestamps: true,
   }
 );
+
+// Only new bills reserve normalized keys. Existing invoice arrays remain untouched.
+rentalOrderSchema.add({invoiceKeys:{type:[String],default:undefined,select:false}});
+rentalOrderSchema.index({organizationId:1,invoiceKeys:1},{unique:true,partialFilterExpression:{"invoiceKeys.0":{$exists:true}}});
+rentalOrderSchema.index({organizationId:1,quotationId:1},{
+  unique:true,partialFilterExpression:{quotationId:{$type:"objectId"}}
+});
 
 // Organization and employee filtering
 

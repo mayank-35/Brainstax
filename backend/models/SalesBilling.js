@@ -8,6 +8,8 @@ const dateField = {
 
 const salesBillingSchema = new mongoose.Schema(
   {
+    installments: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+    totalAmount: Number,
     orderId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "SalesOrder",

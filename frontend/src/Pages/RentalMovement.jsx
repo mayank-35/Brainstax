@@ -83,7 +83,7 @@ export default function RentalMovement() {
   const [movements, setMovements] = useState([]);
   const [rentalOrders, setRentalOrders] = useState([]);
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(()=>{const id=new URLSearchParams(location.search).get("order");return id?rentalOrderId(id):"";});
   const [filter, setFilter] = useState("All");
 
   const [showModal, setShowModal] = useState(false);
@@ -151,8 +151,8 @@ export default function RentalMovement() {
   }
 
   useEffect(() => {
-    fetchMovements();
-    fetchRentalOrders();
+    const timer=setTimeout(()=>{fetchMovements();fetchRentalOrders();},0);
+    return ()=>clearTimeout(timer);
   }, []);
 
   // ========================================
@@ -160,6 +160,7 @@ export default function RentalMovement() {
   // ========================================
 
   const availableOrders = rentalOrders.filter((order) => {
+    if(order.approvalStatus && order.approvalStatus!=="Approved") return false;
     if (
       order.status === "Cancelled" ||
       order.status === "Returned" ||
@@ -202,7 +203,7 @@ export default function RentalMovement() {
 
       dispatchDate: formatDate(order.startDate),
 
-      expectedReturn: formatDate(order.endDate),
+      expectedReturn: formatDate(order.returnDue||order.endDate),
     });
 
     setError("");
@@ -240,6 +241,10 @@ export default function RentalMovement() {
     (item) => item._id === editingId
   );
 
+  const allowedStatuses=({
+    Pending:["Pending","Dispatched"],Dispatched:["Dispatched","In Transit","Delivered"],
+    "In Transit":["In Transit","Delivered"],Delivered:["Delivered","Returned"],Overdue:["Overdue","Delivered","Returned"],Returned:["Returned"]
+  })[originalMovement?.status||"Pending"];
   const isReturned =
     originalMovement?.status === "Returned";
 
@@ -265,6 +270,7 @@ export default function RentalMovement() {
   // ========================================
 
   function editMovement(item) {
+    if(item.events?.length || item.status==="Returned"){window.location.assign("/rental-orders/"+item.rentalId);return;}
     if (!isValidRentalId(item.rentalId)) {
       setError(
         "This is an old movement without a linked rental order."
@@ -991,7 +997,7 @@ export default function RentalMovement() {
                                 isValidRentalId(
                                   item.rentalId
                                 )
-                                  ? "Edit Movement"
+                                  ? item.events?.length || item.status==="Returned"?"View rental order":"Edit Movement"
                                   : "Legacy record requires migration"
                               }
                             >
@@ -1306,7 +1312,9 @@ export default function RentalMovement() {
 
                     <input
                       type="date"
-                      disabled={saving}
+                      disabled={saving || (key==="dispatchDate" && !!originalMovement && originalMovement.status!=="Pending") ||
+                        (key==="deliveryDate" && (!["Delivered","Returned"].includes(form.status)||!!originalMovement?.deliveryDate)) ||
+                        (key==="actualReturn" && form.status!=="Returned")}
                       required={
                         key === "dispatchDate" ||
                         (
@@ -1404,7 +1412,7 @@ export default function RentalMovement() {
                     className={inputClass}
                   >
 
-                    {Object.keys(statusColors).map(
+                    {allowedStatuses.map(
                       (status) => (
 
                         <option

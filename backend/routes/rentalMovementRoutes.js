@@ -165,10 +165,35 @@ router.param("id", (req, res, next, id) => {
 // SYNCHRONIZE RENTAL ORDER STATUS
 // ========================================
 
+const {createActivity}=require("./recordTools");
+const {check,rentalDays}=require("../services/pricing");
+const today=()=>new Date().toISOString().slice(0,10);
+function validateWhole(previous,data,order){
+  const from=previous?.status||"Pending";
+  const to=data.status||from;
+  const next={Pending:["Pending","Dispatched"],Dispatched:["Dispatched","In Transit","Delivered"],
+    "In Transit":["In Transit","Delivered"],Delivered:["Delivered","Returned"],Overdue:["Delivered","Returned"]};
+  check(!previous?.events?.length,"Use the order details for item movements");
+  check(next[from]?.includes(to),"Invalid movement transition");
+  check(!order.approvalStatus||order.approvalStatus==="Approved","Approval required");
+  check(!["Cancelled","Returned"].includes(order.status),"Rental is closed");
+  const value=k=>data[k]===undefined?previous?.[k]?.toISOString().slice(0,10):data[k];
+  for(const k of ["dispatchDate","deliveryDate","actualReturn"]){
+    const day=value(k);
+    if(day)rentalDays(day,day);
+    if(day && to!=="Pending")check(day<=today(),"Cannot record a future movement");
+    if(previous?.[k] && from!=="Pending")check(day===previous[k].toISOString().slice(0,10),"Recorded dates cannot be changed");
+  }
+  check(!value("deliveryDate")||["Delivered","Returned"].includes(to),"Record delivery at the delivered step");
+  check(!value("actualReturn")||to==="Returned","Return date requires a return");
+  check(to!=="Returned"||value("deliveryDate"),"Record delivery first");
+}
+
 async function syncRentalStatus(
   movement,
-  organizationId,
-  session
+  req,
+  session,
+  description
 ) {
   const statusMap = {
     Pending: "Pending",
@@ -183,15 +208,15 @@ async function syncRentalStatus(
     {
       _id: movement.rentalId,
 
-      organizationId,
-
-      status: { $ne: "Cancelled" },
+      ...req.accessScope,
+      status: { $nin: ["Cancelled","Returned"] },
     },
     {
       $set: {
         status: statusMap[movement.status],
       },
 
+      $push:{activityHistory:createActivity(req,"Movement",description||"Movement - "+movement.status)},
       // Increment version for concurrent updates
 
       $inc: {
@@ -199,7 +224,7 @@ async function syncRentalStatus(
       },
     },
     {
-      new: true,
+      returnDocument:"after",
       runValidators: true,
       session,
     }
@@ -268,6 +293,59 @@ router.get("/:id", async (req, res) => {
 // CREATE RENTAL MOVEMENT
 // ========================================
 
+// Item events and the parent status commit together. Require the displayed order
+// version so retries cannot append a second dispatch, delivery or return.
+router.post("/order/:id/events",async(req,res)=>{
+  try{
+    const {kind,index,quantity,date,condition,expectedUpdatedAt,remark="",challan=""}=req.body||{};
+    check(["dispatched","delivered","returned"].includes(kind),"Unknown movement");
+    check(Number.isSafeInteger(quantity)&&quantity>0 && Number.isSafeInteger(index)&&index>=0,"Invalid product or quantity");
+    rentalDays(date,date);
+    check(date<=today(),"Cannot record a future movement");
+    check([remark,challan].every(v=>typeof v==="string"&&v.length<=200),"Invalid movement details");
+    const movement=await RentalOrder.db.transaction(async session=>{
+      const order=await RentalOrder.findOne({_id:req.params.id,...req.accessScope}).session(session);
+      if(!order)throw apiError(404,"Rental not found");
+      if(!expectedUpdatedAt||expectedUpdatedAt!==order.updatedAt.toISOString())throw apiError(409,"Rental changed. Refresh first.");
+      check(!order.approvalStatus||order.approvalStatus==="Approved","Approval required");
+      check(!["Returned","Cancelled"].includes(order.status),"Rental is closed");
+      const match={rentalId:order._id,organizationId:req.organizationId};
+      let m=await RentalMovement.findOne(match).session(session);
+      if(!m)m=new RentalMovement({...match,createdBy:order.createdBy,customer:order.customer,product:order.product,
+        quantity:order.quantity,expectedReturn:order.extendedUntil||order.endDate});
+      const rows=RentalMovement.progress(order,m);
+      const row=rows[index];
+      check(row,"Product not found");
+      const limit={dispatched:"quantity",delivered:"dispatched",returned:"delivered"}[kind];
+      check(row[kind]+quantity<=row[limit],"Quantity exceeds the available balance");
+      const opening=m.initialStatus||m.status;
+      const openingDate=opening==="Pending"?null:opening==="Delivered"||opening==="Overdue"&&m.deliveryDate?m.deliveryDate:m.dispatchDate;
+      const prior=m.events?.filter(e=>e.index===index).at(-1)?.date || openingDate?.toISOString().slice(0,10);
+      check(!prior||date>=prior,"Movement predates an existing entry");
+      if(kind==="dispatched")check(date<=m.expectedReturn.toISOString().slice(0,10),"Extend the return deadline before dispatch");
+      if(kind==="returned")check(["Good","Fair","Damaged","Needs Maintenance"].includes(condition),"Choose the return condition");
+      if(!m.events?.length){
+        m.initialStatus=m.status==="Overdue"?(m.deliveryDate?"Delivered":"Dispatched"):m.status;
+        if(m.status==="Pending")m.dispatchDate=date;
+      }
+      if(kind==="dispatched" && date<m.dispatchDate.toISOString().slice(0,10))m.dispatchDate=date;
+      if(kind==="delivered" && (!m.deliveryDate||date<m.deliveryDate.toISOString().slice(0,10)))m.deliveryDate=date;
+      row[kind]+=quantity;
+      const complete=field=>rows.every(r=>r[field]===r.quantity);
+      m.status=complete("returned")?"Returned":complete("delivered")?"Delivered":"Dispatched";
+      if(kind==="returned")m.condition=condition;
+      const entry={index,quantity,kind,date,remark:remark.trim(),challan:challan.trim(),condition:kind==="returned"?condition:undefined,
+        by:req.ownerId,name:req.user.name,at:new Date()};
+      m.events=[...(m.events||[]),entry];
+      if(m.status==="Returned")m.actualReturn=m.events.map(e=>e.date).sort().at(-1);
+      await m.save({session});
+      await syncRentalStatus(m,req,session,row.product+" - "+quantity+" "+kind+" on "+date);
+      return m;
+    });
+    res.json({movement});
+  }catch(err){handleError(res,err);}
+});
+
 router.post("/", async (req, res) => {
   let session;
 
@@ -311,6 +389,8 @@ router.post("/", async (req, res) => {
         );
       }
 
+      if(order.status!=="Pending" && order.approvalStatus)throw apiError(409,"Only pending rentals can start a movement");
+      if (order.approvalStatus && order.approvalStatus!=="Approved") throw apiError(409,"Rental approval required");
       // Prevent duplicate movement in organization
 
       const existingMovement =
@@ -329,6 +409,7 @@ router.post("/", async (req, res) => {
 
       // Copy protected details from Rental Order
 
+      validateWhole(null,getMovementData(req.body),order);
       const movements = await RentalMovement.create(
         [
           {
@@ -342,11 +423,11 @@ router.post("/", async (req, res) => {
 
             quantity: order.quantity,
 
-            expectedReturn: order.endDate,
+            expectedReturn: order.extendedUntil||order.endDate,
 
             organizationId: req.organizationId,
 
-            createdBy: req.ownerId,
+            createdBy: order.createdBy,
           },
         ],
         { session }
@@ -358,7 +439,7 @@ router.post("/", async (req, res) => {
 
       await syncRentalStatus(
         movement,
-        req.organizationId,
+        req,
         session
       );
     });
@@ -463,6 +544,7 @@ router.put("/:id", async (req, res) => {
         );
       }
 
+      validateWhole(movement,getMovementData(req.body),order);
       movement.set(
         getMovementData(req.body)
       );
@@ -473,7 +555,7 @@ router.put("/:id", async (req, res) => {
 
       await syncRentalStatus(
         movement,
-        req.organizationId,
+        req,
         session
       );
     });

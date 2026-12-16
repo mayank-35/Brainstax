@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffectEvent, useEffect, useState } from "react";
 import axios from "axios";
 
 import Sidebar from "../components/Sidebar";
@@ -76,11 +76,16 @@ function UserManagement() {
   // FETCH ORGANIZATION USERS
   // ========================================
 
-  const fetchUsers = async () => {
+  function fetchUsers() {
+    setLoading(true);
+    setError("");
+    setAccessDenied(false);
+    return requestData();
+  }
+
+  async function requestData() {
     try {
-      setLoading(true);
-      setError("");
-      setAccessDenied(false);
+
 
       const response = await axios.get(API_URL, {
         headers: getAuthHeaders(),
@@ -112,8 +117,9 @@ function UserManagement() {
     }
   };
 
+  const loadInitial = useEffectEvent(requestData);
   useEffect(() => {
-    fetchUsers();
+    loadInitial();
   }, []);
 
   // ========================================

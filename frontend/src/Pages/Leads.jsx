@@ -1,34 +1,18 @@
+import {CustomerPicker} from "./Companies";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
 
-import {
-  Plus,
-  Search,
-  Pencil,
-  Trash2,
-  X,
-  ShoppingCart,
-  CheckCircle,
-} from "lucide-react";
+import {Plus, Pencil, Trash2, X} from "lucide-react";
+import {apiRoot,auth as getAuthConfig,button,input,money,useRecord} from "../components/recordApi";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api/leads`;
-
-const ORDERS_API =
-  `${import.meta.env.VITE_API_URL}/api/sales-orders`;
-
-const getAuthConfig = () => ({
-  headers: {
-    Authorization: `Bearer ${
-      localStorage.getItem("token") ||
-      sessionStorage.getItem("token")
-    }`,
-  },
-});
-
+const API_URL=apiRoot+"/leads";
+const stages=["Open","Qualified","Proposal","Negotiation","Won","Lost"];
+const day=value=>value?.slice(0,10)||"";
+const columns={name:"Lead name",company:"Company",status:"Status",leadType:"Type",location:"City",source:"Source",priority:"Priority",createdAt:"Created",followUp:"Follow-up",closingDate:"Closing date",salespersonName:"Assigned to",value:"Value"};
 const emptyForm = {
   name: "",
   company: "",
@@ -36,15 +20,20 @@ const emptyForm = {
   phone: "",
   location: "",
   value: "",
-  status: "Open",
+  status: "Open",leadType:"Sales",priority:"Medium",source:"",
 };
 
 export default function Leads() {
   const navigate = useNavigate();
 
   const [leads, setLeads] = useState([]);
-  const [convertedIds, setConvertedIds] = useState([]);
+  const {record:companies}=useRecord("/companies?view=picker","companies");
+  const [filters,setFilters]=useState({});
+  const [[sort,direction],setSort]=useState(["createdAt",-1]);
+  const [now,setNow]=useState(()=>Date.now());
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer);},[]);
   const [search, setSearch] = useState("");
+  const [kind,setKind]=useState("All");
   const [status, setStatus] = useState("All");
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -53,7 +42,7 @@ export default function Leads() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  function handleError(err, message) {
+  const handleError=useCallback((err,message)=>{
     if (err.response?.status === 401) {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
@@ -65,69 +54,48 @@ export default function Leads() {
     }
 
     setError(err.response?.data?.message || message);
-  }
+  },[navigate]);
 
   // Fetch Leads and Converted Orders
-  async function fetchLeads() {
-    setLoading(true);
-    setError("");
-
-    try {
-      const [leadsResponse, ordersResponse] =
-        await Promise.all([
-          axios.get(API_URL, getAuthConfig()),
-          axios.get(ORDERS_API, getAuthConfig()),
-        ]);
-
-      setLeads(leadsResponse.data.leads);
-
-      const ids = ordersResponse.data.orders
-        .filter((order) => order.leadId)
-        .map((order) => String(order.leadId));
-
-      setConvertedIds(ids);
-    } catch (err) {
-      handleError(err, "Failed to fetch leads.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    fetchLeads();
-  }, []);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const config={...getAuthConfig(),signal:controller.signal};
+    axios.get(API_URL,config)
+      .then(({data})=>{if(!controller.signal.aborted)setLeads(data.leads);})
+      .catch(err=>{if(!controller.signal.aborted)handleError(err,"Failed to fetch leads.");})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[handleError]);
 
   const getDisplayId = (lead) =>
     `LD-${lead._id.slice(-6).toUpperCase()}`;
 
-  const isConverted = (lead) =>
-    convertedIds.includes(String(lead._id));
-
-  // Search and Filter
-  const filteredLeads = leads.filter((lead) => {
-    const matchesSearch = [
-      lead.name,
-      lead.company,
-      lead.email,
-      lead.phone,
-      lead.location,
-      lead._id,
-      getDisplayId(lead),
-    ].some((item) =>
-      String(item || "")
-        .toLowerCase()
-        .includes(search.toLowerCase())
-    );
-
-    return (
-      matchesSearch &&
-      (status === "All" || lead.status === status)
-    );
+  const current=leads.find(l=>l._id===editingId);
+  const rows=leads.map(l=>{
+    const events=l.events.filter(e=>!e.completedAt&&!e.cancelledAt).sort((a,b)=>a.start.localeCompare(b.start));
+    const due=l.active&&!["Won","Lost"].includes(l.status)&&events.some(e=>Date.parse(e.remindAt||e.start)<=now);
+    return {...l,followUp:events[0]?.start,due};
   });
+  const filteredLeads=rows.filter(l=>{
+    const text=[getDisplayId(l),l.name,l.company,l.phone,l.email,l.source,l.location,l.salespersonName,l.lostReason,...l.products.flatMap(p=>[p.sku,p.name])].join(" ");
+    return text.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (kind==="All"||l.leadType===kind) &&
+      (status==="Inactive"?!l.active:l.active&&(status==="All"||status===l.status)) &&
+      ["priority","location","source","salespersonName","company"].every(key=>!filters[key]||l[key]===filters[key]) &&
+      (!filters.from||day(l.createdAt)>=filters.from)&&(!filters.to||day(l.createdAt)<=filters.to)&&
+      (!filters.min||l.value>=Number(filters.min))&&(!filters.max||l.value<=Number(filters.max))&&
+      (!filters.due||l.due);
+  }).sort((a,b)=>direction*(sort==="value"?a.value-b.value:String(a[sort]||"").localeCompare(String(b[sort]||""),"en",{numeric:true,sensitivity:"base"})));
+  const reset=()=>{setFilters({});setSearch("");setKind("All");setStatus("All");};
+  const counts=key=>{
+    const totals=new Map();
+    for(const row of filteredLeads)if(row[key])totals.set(row[key],(totals.get(row[key])||0)+1);
+    return [...totals].sort((a,b)=>b[1]-a[1])[0]?.join(" - ")||"-";
+  };
 
   // Add Lead
   function addLead() {
-    setForm({ ...emptyForm });
+    setForm({ ...emptyForm,leadType:kind==="Rental"?"Rental":"Sales" });
     setEditingId(null);
     setError("");
     setShowModal(true);
@@ -136,13 +104,14 @@ export default function Leads() {
   // Edit Lead
   function editLead(lead) {
     setForm({
+      customerId:lead.customerId,companyId:lead.companyId,closingDate:day(lead.closingDate),expectedUpdatedAt:lead.updatedAt,
       name: lead.name,
       company: lead.company,
       email: lead.email,
       phone: lead.phone,
       location: lead.location,
       value: lead.value,
-      status: lead.status,
+      status: lead.status, leadType:lead.leadType||"Sales",priority:lead.priority||"Medium",source:lead.source||"",
     });
 
     setEditingId(lead._id);
@@ -157,7 +126,7 @@ export default function Leads() {
       return;
     }
 
-    if (isConverted(lead)) {
+    if (lead.orders.length) {
       setError("This lead is already converted.");
       return;
     }
@@ -171,13 +140,6 @@ export default function Leads() {
 
   // Delete Lead
   async function deleteLead(id) {
-    if (convertedIds.includes(String(id))) {
-      setError(
-        "This lead is linked to a sales order and cannot be deleted here."
-      );
-      return;
-    }
-
     if (
       !window.confirm(
         "Are you sure you want to delete this lead?"
@@ -280,7 +242,7 @@ export default function Leads() {
               </h1>
 
               <p className="text-sm text-gray-500 mt-2">
-                Manage, track and convert your sales leads.
+                Manage sales and rental leads, follow-ups and quotations.
               </p>
 
             </div>
@@ -312,317 +274,60 @@ export default function Leads() {
 
           )}
 
-          {/* Summary Cards */}
-
-          <div className="grid grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
-
-            {[
-              ["Total Leads", leads.length],
-              [
-                "Open Leads",
-                leads.filter(
-                  (l) => l.status === "Open"
-                ).length,
-              ],
-              [
-                "Won Leads",
-                leads.filter(
-                  (l) => l.status === "Won"
-                ).length,
-              ],
-              [
-                "Lost Leads",
-                leads.filter(
-                  (l) => l.status === "Lost"
-                ).length,
-              ],
-              [
-                "Converted Leads",
-                leads.filter(isConverted).length,
-              ],
-            ].map(([title, count]) => (
-
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
-
-                <p className="text-sm text-gray-500">
-                  {title}
-                </p>
-
-                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
-                  {loading ? "..." : count}
-                </h2>
-
-              </div>
-
-            ))}
-
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <input className={input+" max-w-sm"} placeholder="Search leads, contacts or products" value={search} onChange={e=>setSearch(e.target.value)}/>
+            <select aria-label="Lead status" className={input+" max-w-44"} value={status} onChange={e=>setStatus(e.target.value)}>
+              <option value="All">All active</option>{stages.map(v=><option key={v}>{v}</option>)}<option value="Inactive">Deactivated</option>
+            </select>
+            <select aria-label="Lead category" className={input+" max-w-36"} value={kind} onChange={e=>setKind(e.target.value)}>
+              <option value="All">All types</option><option>Sales</option><option>Rental</option>
+            </select>
+            <button className={button} onClick={()=>{setStatus("All");setFilters({...filters,due:!filters.due});}} aria-pressed={!!filters.due}>
+              {filters.due?"Show all reminders":"Due reminders"} ({rows.filter(l=>l.due).length})</button>
+            <button className={button} onClick={reset}>Clear filters</button>
           </div>
-
-          {/* Leads Table */}
-
-          <div className="bg-white rounded-xl border border-gray-200">
-
-            <div className="flex flex-wrap justify-between items-center gap-4 p-5">
-
-              <h2 className="font-semibold">
-                All Leads
-              </h2>
-
-              <div className="flex flex-wrap gap-3">
-
-                <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2">
-
-                  <Search
-                    size={18}
-                    className="text-gray-400"
-                  />
-
-                  <input
-                    value={search}
-                    onChange={(e) =>
-                      setSearch(e.target.value)
-                    }
-                    placeholder="Search leads..."
-                    className="outline-none text-sm"
-                  />
-
-                </div>
-
-                <select
-                  value={status}
-                  onChange={(e) =>
-                    setStatus(e.target.value)
-                  }
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
-                >
-                  <option value="All">
-                    All Status
-                  </option>
-                  <option value="Open">Open</option>
-                  <option value="Won">Won</option>
-                  <option value="Lost">Lost</option>
-                </select>
-
-              </div>
-
+          <details className="mb-4 text-sm"><summary className="cursor-pointer text-purple-700">Advanced filters</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {["company","location","source","priority","salespersonName"].map(k=><label key={k}>{columns[k]}
+                <select className={input} value={filters[k]||""} onChange={e=>setFilters({...filters,[k]:e.target.value})}>
+                  <option value="">All</option>{[...new Set(leads.map(l=>l[k]).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}
+                </select></label>)}
+              {Object.entries({from:"Created from",to:"Created through",min:"Minimum value",max:"Maximum value"}).map(([k,label])=>
+                <label key={k}>{label}<input type={["min","max"].includes(k)?"number":"date"} className={input} value={filters[k]||""} onChange={e=>setFilters({...filters,[k]:e.target.value})}/></label>)}
             </div>
-
-            <div className="overflow-x-auto">
-
-              <table className="w-full text-sm text-left whitespace-nowrap">
-
-                <thead className="bg-purple-50 text-gray-600">
-
-                  <tr>
-
-                    {[
-                      "Lead ID",
-                      "Name",
-                      "Company",
-                      "Email",
-                      "Phone",
-                      "Location",
-                      "Lead Value",
-                      "Status",
-                      "Conversion",
-                      "Actions",
-                    ].map((heading) => (
-
-                      <th
-                        key={heading}
-                        className="px-4 py-4 font-medium"
-                      >
-                        {heading}
-                      </th>
-
-                    ))}
-
-                  </tr>
-
-                </thead>
-
-                <tbody>
-
-                  {loading ? (
-
-                    <tr>
-
-                      <td
-                        colSpan={10}
-                        className="text-center p-10 text-purple-700"
-                      >
-                        Loading leads...
-                      </td>
-
-                    </tr>
-
-                  ) : (
-
-                    filteredLeads.map((lead) => (
-
-                      <tr
-                        key={lead._id}
-                        className="border-b border-gray-100 hover:bg-gray-50"
-                      >
-
-                        <td
-                          className="px-4 py-4 text-purple-700"
-                          title={lead._id}
-                        >
-                          {getDisplayId(lead)}
-                        </td>
-
-                        <td className="px-4 py-4 font-medium">
-                          {lead.name}
-                        </td>
-
-                        <td className="px-4 py-4">
-                          {lead.company}
-                        </td>
-
-                        <td className="px-4 py-4">
-                          {lead.email}
-                        </td>
-
-                        <td className="px-4 py-4">
-                          {lead.phone}
-                        </td>
-
-                        <td className="px-4 py-4">
-                          {lead.location}
-                        </td>
-
-                        <td className="px-4 py-4">
-                          ₹{Number(
-                            lead.value
-                          ).toLocaleString("en-IN")}
-                        </td>
-
-                        <td className="px-4 py-4">
-
-                          <span
-                            className={`px-3 py-1 rounded-full text-xs ${statusColors[lead.status]}`}
-                          >
-                            {lead.status}
-                          </span>
-
-                        </td>
-
-                        {/* Conversion Column */}
-
-                        <td className="px-4 py-4">
-
-                          {isConverted(lead) ? (
-
-                            <span className="inline-flex items-center gap-1 bg-green-100 text-green-700 px-3 py-2 rounded-lg text-xs">
-
-                              <CheckCircle size={14} />
-
-                              Converted
-
-                            </span>
-
-                          ) : lead.status === "Won" ? (
-
-                            <button
-                              onClick={() =>
-                                convertLead(lead)
-                              }
-                              className="inline-flex items-center gap-2 bg-[#700ba8] text-white px-3 py-2 rounded-lg text-xs cursor-pointer hover:bg-purple-800"
-                            >
-
-                              <ShoppingCart size={14} />
-
-                              Convert to Order
-
-                            </button>
-
-                          ) : (
-
-                            <span className="text-gray-400 text-xs">
-                              Not Eligible
-                            </span>
-
-                          )}
-
-                        </td>
-
-                        {/* Actions */}
-
-                        <td className="px-4 py-4">
-
-                          <div className="flex gap-3">
-
-                            <button
-                              onClick={() =>
-                                editLead(lead)
-                              }
-                              className="text-purple-700 cursor-pointer"
-                              title="Edit Lead"
-                            >
-                              <Pencil size={17} />
-                            </button>
-
-                            <button
-                              disabled={isConverted(lead)}
-                              onClick={() =>
-                                deleteLead(lead._id)
-                              }
-                              className="text-red-500 cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                              title={
-                                isConverted(lead)
-                                  ? "Lead linked to sales order"
-                                  : "Delete Lead"
-                              }
-                            >
-                              <Trash2 size={17} />
-                            </button>
-
-                          </div>
-
-                        </td>
-
-                      </tr>
-
-                    ))
-
-                  )}
-
-                  {!loading &&
-                    !error &&
-                    filteredLeads.length === 0 && (
-
-                    <tr>
-
-                      <td
-                        colSpan={10}
-                        className="text-center p-10 text-gray-400"
-                      >
-                        No leads found.
-                      </td>
-
-                    </tr>
-
-                  )}
-
-                </tbody>
-
-              </table>
-
+          </details>
+          <div className="overflow-auto rounded-xl border border-purple-200 bg-white">
+            <div className="flex flex-wrap gap-2 p-3 md:hidden">
+              <select aria-label="Sort leads by" className={input+" min-w-0 flex-1"} value={sort} onChange={e=>setSort([e.target.value,direction])}>
+                {Object.entries(columns).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+              </select>
+              <button className={button} onClick={()=>setSort([sort,-direction])}>{direction>0?"Ascending":"Descending"}</button>
             </div>
-
-            <div className="p-4 text-sm text-gray-500">
-
-              Showing {filteredLeads.length} of{" "}
-              {leads.length} leads
-
-            </div>
-
+            <table className="block w-full text-left text-xs md:table md:whitespace-nowrap md:[&_td]:p-3 md:[&_th]:p-3">
+              <thead className="hidden text-purple-700 md:table-header-group"><tr>{Object.entries(columns).map(([key,label])=><th key={key} aria-sort={sort===key?(direction>0?"ascending":"descending"):"none"}>
+                <button onClick={()=>setSort([key,sort===key?-direction:1])}>{label} {sort===key?(direction>0?"\u2191":"\u2193"):""}</button>
+              </th>)}<th>Actions</th></tr></thead>
+              <tbody className="block md:table-row-group">{filteredLeads.map(l=><tr key={l._id} className="grid grid-cols-2 items-center gap-3 border-t border-gray-100 p-4 [overflow-wrap:anywhere] hover:bg-purple-50 md:table-row md:p-0 md:[overflow-wrap:normal]">
+                <td><button className="font-semibold text-purple-700" onClick={()=>navigate("/leads/"+l._id)}>{l.name}</button><p>{getDisplayId(l)}</p></td>
+                <td>{l.company}<p>{l.phone}</p></td><td><span className={"rounded-full px-2 py-1 "+(statusColors[l.status]||"bg-purple-50")}>{l.status}</span></td>
+                <td>{l.leadType}</td><td>{l.location}</td><td>{l.source}</td>
+                <td>{l.priority}<span className="md:hidden"> priority</span></td>
+                <td><span className="md:hidden">Created </span>{day(l.createdAt)}</td>
+                <td className={l.due?"text-red-700":""}><span className="md:hidden">Follow-up </span>{l.followUp?new Date(l.followUp).toLocaleString():"-"}{l.due&&<b className="block">Reminder due</b>}</td>
+                <td><span className="md:hidden">Closing </span>{day(l.closingDate)}</td><td>{l.salespersonName||"Unassigned"}</td><td>{money(l.value)}</td>
+                <td className="col-span-2"><div className="flex flex-wrap items-center gap-3 max-md:[&_button]:p-2">
+                  {l.active && <button aria-label={"Edit "+l.name} onClick={()=>editLead(l)}><Pencil size={15}/></button>}
+                  {l.active&&l.status==="Won"&&l.leadType==="Sales"&&!l.orders.length&&<button className={button} onClick={()=>convertLead(l)}>Create order</button>}
+                  {l.orders.length>0?<span>Converted</span>:!l.quotations.length&&<button aria-label={"Delete "+l.name} onClick={()=>deleteLead(l._id)}><Trash2 size={15}/></button>}
+                </div></td>
+              </tr>)}</tbody>
+            </table>
+            {!filteredLeads.length&&<p className="p-5 text-sm">{loading?"Loading leads...":"No matching leads"}</p>}
           </div>
-
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[["Total leads",filteredLeads.length],["Total value",money(filteredLeads.reduce((n,l)=>n+l.value,0))],["Top source",counts("source")],["Top city",counts("location")]].map(([k,v])=>
+              <div key={k} className="rounded-xl border border-gray-200 bg-white p-4 text-sm">{k}<b className="mt-2 block">{v}</b></div>)}
+          </div>
         </main>
 
       </div>
@@ -666,8 +371,18 @@ export default function Leads() {
               className="space-y-4"
             >
 
-              {[
-                ["name", "Full Name", "text"],
+              <label>Lead type<select className="block w-full rounded-lg border p-2" value={form.leadType} onChange={e=>setForm({...form,leadType:e.target.value})}><option>Sales</option><option>Rental</option></select></label>
+                  <CustomerPicker value={form.customerId} locked={!!leads.find(l=>l._id===editingId)?.customerId}
+                    onSelect={c=>setForm({...form,customerId:c?._id,...(c?{name:c.name,company:c.company,email:c.email,phone:c.phone,location:c.city}:{})})}/>
+                  {!form.customerId && <label className="block">Linked company<select className={input} value={form.companyId||""} disabled={!!current?.companyId} onChange={e=>{
+                    const c=companies.find(c=>c._id===e.target.value);
+                    setForm({...form,companyId:c?._id,company:c?.name||"",location:c?.city||form.location});
+                  }}><option value="">Use company name</option>{companies?.filter(c=>c.active||c._id===form.companyId).map(c=><option value={c._id} key={c._id}>{c.name}</option>)}</select></label>}
+                  <label className="block">Closing date<input type="date" className={input} value={form.closingDate||""} onChange={e=>setForm({...form,closingDate:e.target.value})}/></label>
+                  <label>Priority<select className="block w-full rounded-lg border p-2" value={form.priority} onChange={e=>setForm({...form,priority:e.target.value})}><option>Low</option><option>Medium</option><option>High</option></select></label>
+                  <label>Source<input className="block w-full rounded-lg border p-2" maxLength={100} value={form.source} onChange={e=>setForm({...form,source:e.target.value})}/></label>
+                  {[
+                    ["name", "Full Name", "text"],
                 ["company", "Company Name", "text"],
                 ["email", "Email Address", "email"],
                 ["phone", "Phone Number", "tel"],
@@ -682,6 +397,7 @@ export default function Leads() {
                   </label>
 
                   <input
+                    readOnly={key==="company" && !!(form.customerId||form.companyId)}
                     type={type}
                     min={
                       type === "number"
@@ -714,41 +430,11 @@ export default function Leads() {
                   Lead Status
                 </label>
 
-                <select
-                  value={form.status}
-                  disabled={
-                    convertedIds.includes(
-                      String(editingId)
-                    )
-                  }
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      status: e.target.value,
-                    })
-                  }
-                  className="w-full border border-gray-300 rounded-lg p-3 disabled:bg-gray-100"
-                >
-
-                  <option>Open</option>
-                  <option>Won</option>
-                  <option>Lost</option>
-
+                <select aria-label="Change lead status" className={input} value={form.status} disabled={!current?.nextStatuses.length} onChange={e=>setForm({...form,status:e.target.value})}>
+                  {[current?.status||"Open",...(current?.nextStatuses||[])].map(s=><option key={s}>{s}</option>)}
                 </select>
-
-                {convertedIds.includes(
-                  String(editingId)
-                ) && (
-
-                  <p className="text-xs text-purple-700 mt-2">
-                    Status is locked because this lead
-                    is linked to a sales order.
-                  </p>
-
-                )}
-
+                {form.status==="Lost"&&current?.status!=="Lost"&&<label>Lost reason<textarea required className={input} name="lostReason" maxLength={1000} onChange={e=>setForm({...form,lostReason:e.target.value})}/></label>}
               </div>
-
               <div className="flex justify-end gap-3 pt-4">
 
                 <button

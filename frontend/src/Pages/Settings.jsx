@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffectEvent, useState, useEffect } from "react";
 import {
   useLocation,
   useNavigate,
@@ -157,6 +157,9 @@ export default function Settings() {
     return false;
   }
 
+  const endProfileSession = useEffectEvent(logoutSession);
+  const handleProfileError = useEffectEvent(handleAuthError);
+
   // Automatic Scroll to Change Password
 
   useEffect(() => {
@@ -184,8 +187,6 @@ export default function Settings() {
 
     async function fetchProfile() {
       try {
-        setLoading(true);
-        setProfileError("");
 
         const response = await axios.get(
           `${API_URL}/profile`,
@@ -210,7 +211,7 @@ export default function Settings() {
         }
 
         if (user.isActive === false) {
-          logoutSession(
+          endProfileSession(
             "Your account is inactive. Please contact your administrator."
           );
 
@@ -252,7 +253,7 @@ export default function Settings() {
           return;
         }
 
-        if (handleAuthError(err)) {
+        if (handleProfileError(err)) {
           return;
         }
 

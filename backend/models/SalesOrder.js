@@ -31,6 +31,10 @@ const approvalHistorySchema = new mongoose.Schema({
 
 const salesOrderSchema = new mongoose.Schema(
   {
+    ...require("../services/recordFields")(),
+    customerId:{type:mongoose.Schema.Types.ObjectId,ref:"Contact"},
+    movements: {type:[mongoose.Schema.Types.Mixed],default:[]},
+    purchaseOrder: { number:String, date:String, attachmentId:mongoose.Schema.Types.ObjectId },
     leadId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Lead",
@@ -55,6 +59,15 @@ const salesOrderSchema = new mongoose.Schema(
       trim: true,
     },
 
+    items: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+    subtotal: Number, freight: Number, freightGST: Number, gstAmount: Number, totalAmount: Number,
+    financeVersion: { type: Number, default: 0 },
+    cancellation: {
+      state: { type: String, enum: ["Requested","Rejected","Approved"] },
+      reason: String, requestedBy: mongoose.Schema.Types.ObjectId, requestedAt: Date,
+      decidedBy: mongoose.Schema.Types.ObjectId, decidedAt: Date,
+    },
+    cancellationHistory: { type: [mongoose.Schema.Types.Mixed], default: undefined },
     product: {
       type: String,
       required: true,

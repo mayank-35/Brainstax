@@ -1,4 +1,7 @@
-import { useState, useEffect } from "react";
+import {CustomerPicker} from "./Companies";
+import ProductCatalog from "../components/ProductCatalog";
+import useSalesPricing from "../components/useSalesPricing";
+import { useState, useEffect, useEffectEvent } from "react";
 import axios from "axios";
 import {
   useNavigate,
@@ -43,6 +46,7 @@ const getAuthConfig = () => ({
 const GST_RATES = [0, 5, 12, 18, 28, 40];
 
 const emptyForm = {
+  items: [{product:"",quantity:1,price:""}],freight:0,
   leadId: null,
   customer: "",
   company: "",
@@ -74,6 +78,7 @@ const getApprovalStatus = (order) =>
   order.approvalStatus || "Pending Approval";
 
 const getTotal = (order) => {
+  if (order.items?.length) return order.totalAmount;
   const subtotal =
     Number(order.quantity || 0) *
     Number(order.price || 0);
@@ -186,8 +191,10 @@ export default function SalesOrders() {
     }
   }
 
+  const loadInitial = useEffectEvent(fetchOrders);
   useEffect(() => {
-    fetchOrders();
+    const timer = setTimeout(() => loadInitial(),0);
+    return () => clearTimeout(timer);
   }, []);
 
   // Receive Lead Data
@@ -197,10 +204,12 @@ export default function SalesOrders() {
 
     if (!lead?._id) return;
 
+    const timer = setTimeout(() => {
     setSourceLead(lead);
 
     setForm({
       ...emptyForm,
+      items:[{product:"",quantity:1,price:lead.value ?? ""}],
       leadId: lead._id,
       customer: lead.name,
       company: lead.company,
@@ -220,6 +229,8 @@ export default function SalesOrders() {
       replace: true,
       state: null,
     });
+    },0);
+    return () => clearTimeout(timer);
   }, [location.state, location.pathname, navigate]);
 
   // View Order Details
@@ -350,7 +361,7 @@ export default function SalesOrders() {
     }
 
     if (
-      (sourceLead || editingOrder?.leadId) &&
+      (sourceLead || form.customerId || editingOrder?.leadId) &&
       ["customer", "company"].includes(key)
     ) {
       return true;
@@ -380,6 +391,8 @@ export default function SalesOrders() {
 
   function editOrder(order) {
     setForm({
+      items:order.items,freight:order.freight || 0,freightGST:order.freightGST,
+      customerId:order.customerId,
       leadId: order.leadId?._id || order.leadId || null,
       customer: order.customer || "",
       company: order.company || "",
@@ -648,6 +661,15 @@ export default function SalesOrders() {
       gst: Number(form.gst || 0),
     };
 
+    if (protectedOrder) {
+      delete newOrder.items;
+      delete newOrder.freight;
+      delete newOrder.freightGST;
+    } else if (newOrder.items && !pricing?.lines) {
+      setError(pricing?.error || "Wait for pricing to finish");
+      setSaving(false);
+      return;
+    }
     // Prevent Protected Field Updates
 
     if (editingId) {
@@ -729,6 +751,8 @@ export default function SalesOrders() {
 
   // Form Calculations
 
+  const pricing = useSalesPricing(form,showModal && Boolean(form.items) && !protectedOrder,BASE_URL,getAuthConfig);
+  const changeLine = (index,change) => setForm(prev=>({...prev,items:prev.items.map((p,i)=>i===index?{...p,...change}:p)}));
   const subtotal =
     Number(form.quantity || 0) *
     Number(form.price || 0);
@@ -1416,6 +1440,8 @@ export default function SalesOrders() {
               onSubmit={saveOrder}
               className="space-y-4"
             >
+              {!editingId && !form.leadId && <CustomerPicker value={form.customerId}
+                onSelect={c=>setForm({...form,customerId:c?._id,customer:c?.name||"",company:c?.company||""})}/>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
                   ["customer", "Customer Name", "text"],
@@ -1425,7 +1451,7 @@ export default function SalesOrders() {
                   ["price", "Unit Price (₹)", "number"],
                   ["gst", "GST (%)", "select"],
                   ["date", "Order Date", "date"],
-                ].map(([key, label, type]) => (
+                  ].filter(([key])=>!form.items || !["product","quantity","price"].includes(key)).map(([key, label, type]) => (
                   <div key={key}>
                     <label className="flex items-center gap-2 text-sm font-medium mb-2">
                       {label}
@@ -1499,6 +1525,30 @@ export default function SalesOrders() {
                 ))}
               </div>
 
+                {form.items && <section className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-purple-700">Order products</h3>
+                    {!protectedOrder && form.items.length<100 && <ProductCatalog auth={getAuthConfig} api={BASE_URL+"/api/products"} pick={p=>{
+                      const line = {product:p.name,sku:p.sku,productId:p._id,price:p.sellingPrice,quantity:1,taxRate:p.gst};
+                      const index=form.items.findIndex(i=>!i.product);
+                      if(index<0)setForm({...form,items:[...form.items,line]}); else changeLine(index,line);
+                    }}/>}
+                  </div>
+                  <fieldset disabled={protectedOrder || saving} className="space-y-3">
+                    {form.items.map((line,i)=><div key={i} className="grid grid-cols-2 items-end gap-2 border-b border-gray-200 pb-3 sm:grid-cols-5 [&_input]:w-full [&_input]:rounded [&_input]:border [&_input]:border-gray-200 [&_input]:p-2">
+                      <label className="col-span-2">Product {line.sku} {line.taxRate!=null && " · GST "+line.taxRate+"%"}
+                        <input required value={line.product} readOnly={!!line.productId} onChange={e=>changeLine(i,{product:e.target.value})}/></label>
+                      <label>Quantity<input required min="1" type="number" value={line.quantity} onChange={e=>changeLine(i,{quantity:e.target.value})}/></label>
+                      <label>Unit price<input required min="0" step="0.01" type="number" value={line.price} onChange={e=>changeLine(i,{price:e.target.value})}/></label>
+                      <label>Discount <select value={line.discountType || "percent"} onChange={e=>changeLine(i,{discountType:e.target.value})}><option value="percent">%</option><option value="fixed">₹</option></select>
+                        <input type="number" step="0.01" min="0" required value={line.discount??0} onChange={e=>changeLine(i,{discount:e.target.value})}/></label>
+                      {!protectedOrder && <button type="button" className="text-red-600" onClick={()=>setForm({...form,items:form.items.length===1?[{product:"",price:"",quantity:1}]:form.items.filter((_,k)=>i!==k)})}>Remove</button>}
+                    </div>)}
+                    {!protectedOrder && <button type="button" className="text-purple-700" disabled={form.items.length>=100} onClick={()=>setForm({...form,items:[...form.items,{product:"",quantity:1,price:""}]})}>+ Add Product</button>}
+                    <label className="block">Freight <input type="number" className="rounded border border-gray-200 p-2" min="0" step="0.01" required value={form.freight} onChange={e=>setForm({...form,freight:e.target.value})}/></label>
+                  </fieldset>
+                  {pricing?.error && !protectedOrder && <p className="text-red-600">{pricing.error}</p>}
+                </section>}
               {/* Amount Calculation */}
 
               <div className="bg-purple-50 rounded-lg p-4 space-y-3">
@@ -1508,17 +1558,17 @@ export default function SalesOrders() {
                   </span>
 
                   <span className="font-medium">
-                    {currency(subtotal)}
+                      {currency(form.items ? protectedOrder ? editingOrder.subtotal : pricing?.subtotal : subtotal)}
                   </span>
                 </div>
 
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-600">
-                    GST ({form.gst || 0}%)
+                      GST
                   </span>
 
                   <span className="font-medium">
-                    {currency(gstAmount)}
+                      {currency(form.items ? protectedOrder ? editingOrder.gstAmount : pricing?.gstAmount : gstAmount)}
                   </span>
                 </div>
 
@@ -1528,7 +1578,7 @@ export default function SalesOrders() {
                   </span>
 
                   <span className="text-xl font-bold text-purple-800">
-                    {currency(grandTotal)}
+                      {currency(form.items ? protectedOrder ? editingOrder.totalAmount : pricing?.totalAmount : grandTotal)}
                   </span>
                 </div>
               </div>
@@ -1562,7 +1612,7 @@ export default function SalesOrders() {
                       Completed
                     </option>
 
-                    <option>Cancelled</option>
+                      {form.status==="Cancelled" && <option disabled>Cancelled</option>}
                   </select>
 
                   {!isApproved && (
@@ -1580,7 +1630,7 @@ export default function SalesOrders() {
                   <select
                     value={form.payment}
                     disabled={
-                      !isApproved ||
+                        !isApproved || Boolean(form.items) ||
                       Boolean(
                         editingOrder?.invoiceId ||
                         editingOrder?.billingId

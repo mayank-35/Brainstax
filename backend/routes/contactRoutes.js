@@ -55,7 +55,8 @@ router.use((req, res, next) => {
 // ALLOWED CONTACT FIELDS
 // ========================================
 
-function getContactData(body) {
+require("./recordTools").register(router,Contact,req=>req.accessScope);
+async function getContactData(body,req,current) {
   const data = {};
 
   const allowedFields = [
@@ -76,6 +77,19 @@ function getContactData(body) {
     }
   });
 
+  if(data.email!==undefined){
+    if(typeof data.email!=="string")throw Object.assign(new Error("Invalid email"),{statusCode:400});
+    data.emailKey=data.email.trim().toLowerCase();
+    if(await Contact.exists({organizationId:req.organizationId,email:data.emailKey,...(current?{_id:{$ne:current._id}}:{})}))
+      throw Object.assign(new Error("Contact already registered"),{code:11000});
+  }
+  if (body.companyId || (current?.companyId && body.companyId!==null)) {
+    const id=body.companyId||String(current.companyId);
+    const company=typeof id==="string" && await require("../models/Company").findOne({_id:id,...req.accessScope,...(String(current?.companyId)===id?{}:{active:true})});
+    if(!company)throw Object.assign(new Error("Company unavailable"),{statusCode:400});
+    data.companyId=company._id;
+    data.company=company.name;
+  } else if(body.companyId===null) data.companyId=null;
   return data;
 }
 
@@ -84,6 +98,9 @@ function getContactData(body) {
 // ========================================
 
 function handleError(res, error) {
+  if(error.name==="DocumentNotFoundError")return res.status(409).json({message:"Contact changed. Refresh first."});
+  if(error.code===11000)return res.status(409).json({message:"Contact already registered"});
+  if(error.statusCode===400)return res.status(400).json({message:error.message});
   if (
     error.name === "ValidationError" ||
     error.name === "CastError"
@@ -125,11 +142,11 @@ router.get("/", async (req, res) => {
   try {
     const contacts = await Contact.find(
       req.accessScope
-    ).sort({ createdAt: -1 });
+    ).sort({ createdAt: -1 }).lean();
 
     res.status(200).json({
       success: true,
-      contacts,
+      contacts:await require("../services/customerHistory").withCompanies(req.accessScope,contacts),
     });
 
   } catch (error) {
@@ -158,7 +175,7 @@ router.get("/:id", async (req, res) => {
 
     res.status(200).json({
       success: true,
-      contact,
+      contact:{...(await require("../services/customerHistory").withCompanies(req.accessScope,[contact.toObject()]))[0],...await require("../services/customerHistory")(req.accessScope,[contact._id])},
     });
 
   } catch (error) {
@@ -173,7 +190,7 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
   try {
     const contact = await Contact.create({
-      ...getContactData(req.body),
+      ...await getContactData(req.body,req),
 
       organizationId: req.organizationId,
 
@@ -212,8 +229,12 @@ router.put("/:id", async (req, res) => {
       });
     }
 
+    if(req.body?.linkUnassigned===true){
+      if(!req.body.companyId||contact.companyId)return res.status(409).json({message:"Select an unassigned contact"});
+      contact.$where={companyId:null};
+    }
     contact.set(
-      getContactData(req.body)
+      await getContactData(req.body,req,contact)
     );
 
     await contact.save();
@@ -237,6 +258,12 @@ router.put("/:id", async (req, res) => {
 
 router.delete("/:id", async (req, res) => {
   try {
+    const customerId=req.params.id;
+    const scope={...req.accessScope,_id:customerId};
+    if(!await Contact.exists(scope))return res.status(404).json({message:"Contact not found"});
+    const links=await Promise.all(["Lead","Quotation","SalesOrder","RentalOrder"].map(name=>
+      require("../models/"+name).exists({organizationId:req.organizationId,customerId})));
+    if(links.some(Boolean))return res.status(409).json({message:"This contact has linked records. Mark it inactive to preserve history."});
     const contact = await Contact.findOneAndDelete({
       _id: req.params.id,
 

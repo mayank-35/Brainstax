@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { useOutletContext } from "react-router-dom";
+import {useRecord} from "../components/recordApi";
+import { Link,useNavigate,useOutletContext } from "react-router-dom";
 import axios from "axios";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -46,7 +47,7 @@ const getAuthConfig = () => ({
 
 const emptyForm = {
   name: "",
-  company: "",
+  company: "",companyId:"",
   email: "",
   phone: "",
   designation: "",
@@ -63,6 +64,8 @@ const inputClass =
   "w-full border border-gray-300 rounded-lg p-3 outline-none focus:border-purple-700 disabled:bg-gray-100";
 
 export default function Contacts() {
+  const navigate=useNavigate();
+  const {record:companies}=useRecord("/companies?view=picker","companies");
   const { user } = useOutletContext() || {};
 
   const isAdmin = user?.role === "Admin";
@@ -93,49 +96,29 @@ export default function Contacts() {
   // FETCH CONTACTS
   // ========================================
 
-  async function fetchContacts(signal) {
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await axios.get(API_URL, {
-        ...getAuthConfig(),
-        signal,
-      });
-
-      setContacts(
-        Array.isArray(response.data.contacts)
-          ? response.data.contacts
-          : []
-      );
-    } catch (err) {
-      if (axios.isCancel(err)) return;
-
-      setContacts([]);
-
-      setError(
-        err.response?.data?.message ||
-          "Failed to fetch contacts."
-      );
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    fetchContacts(controller.signal);
-
-    return () => controller.abort();
-  }, []);
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    const {signal}=controller;
+    axios.get(API_URL,{...getAuthConfig(),signal})
+      .then(({data})=>{
+        if(!signal.aborted)setContacts(Array.isArray(data.contacts)?data.contacts:[]);
+      })
+      .catch(err=>{
+        if(signal.aborted)return;
+        setContacts([]);
+        setError(err.response?.data?.message||"Failed to fetch contacts.");
+      })
+      .finally(()=>{if(!signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[refresh]);
 
   // ========================================
   // SEARCH AND FILTER
   // ========================================
 
+  const [sort,setSort]=useState("createdAt");
+  const [ascending,setAscending]=useState(false);
   const filteredContacts = contacts.filter((contact) => {
     const matchesSearch = [
       contactId(contact._id),
@@ -165,7 +148,7 @@ export default function Contacts() {
       matchesType &&
       matchesStatus
     );
-  });
+  }).sort((a,b)=>(ascending?1:-1)*String(a[sort]||"").localeCompare(String(b[sort]||""),"en",{numeric:true,sensitivity:"base"}));
 
   // ========================================
   // ADD CONTACT
@@ -190,7 +173,7 @@ export default function Contacts() {
 
     setForm({
       name: contact.name || "",
-      company: contact.company || "",
+      company: contact.company || "",companyId:contact.companyId||"",
       email: contact.email || "",
       phone: contact.phone || "",
       designation: contact.designation || "",
@@ -207,6 +190,21 @@ export default function Contacts() {
   }
 
   // ========================================
+  useEffect(()=>{
+    const params=new URLSearchParams(window.location.search);
+    if(loading || !companies || (!params.has("company") && !params.has("edit")))return;
+    const timer=setTimeout(()=>{
+      const contact=contacts.find(c=>c._id===params.get("edit"));
+      const company=companies.find(c=>c.active && c._id===params.get("company"));
+      if(contact) editContact(contact);
+      if(company){
+        addContact();
+        setForm({...emptyForm,companyId:company._id,company:company.name,city:company.city||"",address:company.billingAddress||""});
+      }
+      navigate("/contacts",{replace:true});
+    },0);
+    return ()=>clearTimeout(timer);
+  },[contacts,companies,loading,navigate]);
   // CLOSE MODAL
   // ========================================
 
@@ -303,7 +301,7 @@ export default function Contacts() {
 
     const payload = {
       name: form.name.trim(),
-      company: form.company.trim(),
+      company: form.company.trim(),companyId:form.companyId||null,
       email: form.email.trim().toLowerCase(),
       phone: form.phone.trim(),
       designation: form.designation.trim(),
@@ -478,7 +476,7 @@ export default function Contacts() {
             <div className="flex items-center gap-3">
 
               <button
-                onClick={() => fetchContacts()}
+                onClick={() => {setLoading(true);setError("");setRefresh(n=>n+1);}}
                 disabled={
                   loading ||
                   saving ||
@@ -647,6 +645,10 @@ export default function Contacts() {
 
                 </div>
 
+                <select aria-label="Sort contacts" value={sort} onChange={e=>{setSort(e.target.value);setAscending(e.target.value!=="createdAt");}} className="rounded-lg border border-gray-300 px-3 text-sm">
+                  {Object.entries({createdAt:"Created",name:"Name",company:"Company",city:"City",email:"Email",designation:"Designation"}).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+                </select>
+                <button className="text-sm text-purple-700" onClick={()=>setAscending(!ascending)}>{ascending?"Ascending":"Descending"}</button>
                 {/* TYPE FILTER */}
 
                 <select
@@ -819,7 +821,7 @@ export default function Contacts() {
 
                               <p className="font-medium text-gray-800">
 
-                                {contact.name}
+                                <Link to={"/contacts/"+contact._id} className="text-purple-700 hover:underline">{contact.name}</Link>
 
                               </p>
 
@@ -1048,6 +1050,16 @@ export default function Contacts() {
               className="space-y-4"
             >
 
+              <label className="block text-sm">Linked company
+                <select className={inputClass} value={form.companyId} onChange={e=>{
+                  const company=companies?.find(c=>c._id===e.target.value);
+                  setForm({...form,companyId:e.target.value,company:company?.name||form.company,
+                    city:form.city||company?.city||"",address:form.address||company?.billingAddress||""});
+                }}>
+                  <option value="">Unlinked company name</option>
+                  {companies?.filter(c=>c.active || c._id===form.companyId).map(c=><option key={c._id} value={c._id}>{c.name}</option>)}
+                </select>
+              </label>
               {/* REQUIRED FIELDS */}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1075,6 +1087,7 @@ export default function Contacts() {
                     <input
                       id={`contact-${key}`}
                       name={key}
+                      readOnly={key==="company" && !!form.companyId}
                       type={type}
                       required
                       disabled={saving}

@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 
 const rentalMovementSchema = new mongoose.Schema(
   {
+    events:{type:[mongoose.Schema.Types.Mixed],default:undefined},
+    initialStatus:String,
     rentalId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "RentalOrder",
@@ -206,6 +208,18 @@ rentalMovementSchema.index({
   organizationId: 1,
   createdAt: -1,
 });
+
+// Whole-order movements recorded before item tracking are the opening balances.
+rentalMovementSchema.statics.progress=function(order,movement){
+  const status=movement?.initialStatus||movement?.status||"Pending";
+  const rows=(order.items?.length?order.items:[order]).map(({product,quantity})=>({
+    product,quantity,dispatched:status==="Pending"?0:quantity,
+    delivered:["Delivered","Returned"].includes(status)||status==="Overdue"&&movement.deliveryDate?quantity:0,
+    returned:status==="Returned"?quantity:0
+  }));
+  for(const event of movement?.events||[])rows[event.index][event.kind]+=event.quantity;
+  return rows;
+};
 
 module.exports = mongoose.model(
   "RentalMovement",

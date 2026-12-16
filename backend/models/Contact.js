@@ -2,6 +2,9 @@ const mongoose = require("mongoose");
 
 const contactSchema = new mongoose.Schema(
   {
+    ...require("../services/recordFields")(),
+    emailKey:{type:String,select:false},
+    companyId:{type:mongoose.Schema.Types.ObjectId,ref:"Company"},
     name: {
       type: String,
       required: true,
@@ -124,6 +127,10 @@ contactSchema.index({
   organizationId: 1,
   email: 1,
 });
+
+// Existing records are checked before writes. New writes also have a race-safe key.
+contactSchema.index({organizationId:1,emailKey:1},{unique:true,partialFilterExpression:{emailKey:{$type:"string"}}});
+contactSchema.index({organizationId:1,companyId:1});
 
 // Contact listing
 

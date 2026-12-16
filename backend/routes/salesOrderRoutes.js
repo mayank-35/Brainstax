@@ -45,6 +45,10 @@ router.use((req, res, next) => {
 
 // Organization-based access filter
 
+require("./orderLedger")(router, getAccessFilter);
+require("./recordTools").register(router,SalesOrder,getAccessFilter);
+require("./orderFulfillment")(router,SalesOrder,getAccessFilter);
+
 function getAccessFilter(req) {
   const filter = {
     organizationId: req.organizationId,
@@ -138,7 +142,19 @@ function getOrderData(body) {
 
 // Error handling
 
+async function lineData(req) {
+  const {price,cents} = require("../services/pricing");
+  const items = await require("../services/salesItems")(req.body.items,req);
+  const gst = Number(req.body.gst ?? 18);
+  const freight = cents(req.body.freight ?? 0)/100;
+  const freightGST = Number(req.body.freightGST ?? gst);
+  const {lines,...totals} = price(items,gst,freight,freightGST);
+  return {...totals,freight,freightGST,gst,items:items.map((i,k)=>({...i,...lines[k]})),
+    product:items.map(i=>i.product).join(", "),quantity:items.reduce((n,i)=>n+i.quantity,0),price:items[0].price};
+}
+
 function handleError(res, error) {
+  if (error.statusCode === 400) return res.status(400).json({message:error.message});
   if (error.code === 11000) {
     return res.status(409).json({
       success: false,
@@ -318,9 +334,14 @@ router.get("/:id", async (req, res) => {
 
     await populateOrderUsers(order, req);
 
+    const billing = await SalesBilling.findOne({organizationId:req.organizationId, orderId:order._id})
+      .select("installments status totalAmount").lean();
+    const returns = billing?.installments?.length ? await require("../models/SalesReturn").find({
+      organizationId:req.organizationId,invoiceId:billing._id
+    }).select("items installmentId approvalStatus refundAmount refundStatus").lean() : [];
     res.status(200).json({
       success: true,
-      order,
+      order: {...order.toObject(),billing,returns},
     });
   } catch (error) {
     handleError(res, error);
@@ -335,8 +356,14 @@ router.post("/", async (req, res) => {
   try {
     const orderData = getOrderData(req.body);
 
+    if (req.body.items !== undefined) Object.assign(orderData,await lineData(req));
     let leadId = null;
 
+    if(req.body.customerId){
+      if(req.body.leadId)return res.status(400).json({message:"Choose a customer or lead"});
+      const customer=await require("../services/customerHistory").activeCustomer(getAccessFilter(req),req.body.customerId);
+      Object.assign(orderData,{customerId:customer._id,customer:customer.name,company:customer.company});
+    }
     if (req.body.leadId) {
       if (
         !mongoose.isValidObjectId(req.body.leadId)
@@ -359,6 +386,9 @@ router.post("/", async (req, res) => {
         });
       }
 
+      if(!lead.active || lead.leadType!=="Sales")return res.status(400).json({message:"Choose an active sales lead"});
+      if(await require("../models/Quotation").exists({leadId:lead._id,organizationId:req.organizationId,status:{$ne:"Cancelled"}}))
+        return res.status(409).json({message:"Convert the linked quotation instead"});
       if (lead.status !== "Won") {
         return res.status(400).json({
           success: false,
@@ -382,9 +412,14 @@ router.post("/", async (req, res) => {
 
       leadId = lead._id;
 
+      if(lead.customerId){
+        const customer=await require("../services/customerHistory").activeCustomer(getAccessFilter(req),String(lead.customerId));
+        orderData.customerId=customer._id;
+        orderData.company=customer.company;
+      }
       orderData.customer = lead.name;
       orderData.company =
-        lead.company || "Individual";
+        (lead.customerId?orderData.company:lead.company) || "Individual";
     }
 
     const order = await SalesOrder.create({
@@ -643,6 +678,12 @@ router.put("/:id", async (req, res) => {
         ? orderData.payment
         : order.payment;
 
+    if (nextStatus === "Cancelled" || order.status === "Cancelled" ||
+        order.cancellation?.state === "Requested" ||
+        (order.items?.length && nextPayment !== order.payment)) {
+      return res.status(409).json({message:"Use the order cancellation or billing workflow."});
+    }
+
     if (
       ![
         "Pending",
@@ -730,9 +771,17 @@ router.put("/:id", async (req, res) => {
       });
     }
 
+    if (req.body.items !== undefined) {
+      if (order.quotationId || invoice || order.approvalStatus === "Approved")
+        return res.status(409).json({message:"Approved or linked order lines are locked"});
+      Object.assign(orderData,await lineData(req));
+    } else if (order.items?.length && changedProtectedFields) {
+      return res.status(409).json({message:"Edit products using order lines"});
+    }
+
     // Preserve linked lead customer details
 
-    if (order.leadId) {
+    if (order.leadId || order.customerId) {
       delete orderData.customer;
       delete orderData.company;
     }

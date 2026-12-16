@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useEffectEvent, useState, useEffect } from "react";
 import axios from "axios";
 import { useOutletContext } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
@@ -109,10 +109,15 @@ function SalesReturn() {
 
   // Load sales returns and eligible invoices
 
-  const fetchData = async () => {
+  function fetchData() {
+    setLoading(true);
+    setError("");
+    return requestData();
+  }
+
+  async function requestData() {
     try {
-      setLoading(true);
-      setError("");
+
 
       const [returnRes, invoiceRes] =
         await Promise.all([
@@ -137,8 +142,9 @@ function SalesReturn() {
     }
   };
 
+  const loadInitial = useEffectEvent(requestData);
   useEffect(() => {
-    fetchData();
+    loadInitial();
   }, []);
 
   // Summary calculations

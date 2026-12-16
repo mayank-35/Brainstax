@@ -41,6 +41,9 @@ const approvalHistorySchema = new mongoose.Schema({
 
 const salesReturnSchema = new mongoose.Schema(
   {
+    items: { type: [mongoose.Schema.Types.Mixed], default: undefined },
+    installmentId: String,
+    requestId: String,
     invoiceId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "SalesBilling",

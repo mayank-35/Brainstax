@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
 import axios from "axios";
 import { useOutletContext } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
@@ -77,6 +77,7 @@ const quotationNumber = (id) =>
   `QT-${getId(id).slice(-6).toUpperCase()}`;
 
 function subtotal(invoice) {
+  if (invoice.installments?.length) return invoice.subtotal;
   return Number(
     (
       Number(invoice.quantity || 0) *
@@ -86,6 +87,7 @@ function subtotal(invoice) {
 }
 
 function taxAmount(invoice) {
+  if (invoice.installments?.length) return invoice.gstAmount;
   return Number(
     (
       (subtotal(invoice) *
@@ -359,8 +361,10 @@ export default function SalesBilling() {
     }
   }
 
+  const loadInitial = useEffectEvent(fetchData);
   useEffect(() => {
-    fetchData();
+    const timer = setTimeout(() => loadInitial(),0);
+    return () => clearTimeout(timer);
   }, []);
 
   // ========================================
@@ -369,7 +373,7 @@ export default function SalesBilling() {
 
   const availableOrders = eligibleOrders.filter(
     (order) =>
-      order.approvalStatus === "Approved" &&
+      !order.items?.length && order.approvalStatus === "Approved" &&
       order.status !== "Cancelled" &&
       !invoices.some(
         (invoice) =>
@@ -571,7 +575,7 @@ export default function SalesBilling() {
     )
     .reduce(
       (sum, item) =>
-        sum + totalAmount(item),
+        sum + totalAmount(item) - (item.receivedAmount || 0),
       0
     );
 
@@ -1302,7 +1306,7 @@ export default function SalesBilling() {
                               </td>
 
                               <td className="px-4 py-4">
-                                {currency(invoice.price)}
+                                {invoice.installments?.length ? "Per line" : currency(invoice.price)}
                               </td>
 
                               <td className="px-4 py-4">
@@ -1389,6 +1393,7 @@ export default function SalesBilling() {
 
                                 <div className="flex items-center gap-3">
 
+                                  {invoice.installments?.length ? <a className="text-purple-700" href={"/sales-orders/"+getId(invoice.orderId)+"?billing"}>Invoice lines</a> : <>
                                   {/* View Invoice */}
 
                                   <button
@@ -1461,7 +1466,7 @@ export default function SalesBilling() {
                                       <Trash2 size={18} />
                                     </button>
                                   )}
-
+                                  </>}
                                 </div>
 
                               </td>

@@ -9,9 +9,23 @@ const RentalOrder = require("../models/RentalOrder");
 const RentalMovement = require("../models/RentalMovement");
 const Contact = require("../models/Contact");
 const ServiceTicket = require("../models/ServiceTicket");
+const Quotation = require("../models/Quotation");
+const Proforma = require("../models/Proforma");
 
 const authMiddleware = require("../middleware/authMiddleware");
 const requireRole = require("../middleware/roleMiddleware");
+
+const {
+  invoiceAmounts,
+  received,
+} = require("../services/pricing");
+
+const {
+  getDateRange,
+  buildLeadAnalytics,
+  filterByDate,
+  groupRecords,
+} = require("../services/dashboardAnalytics");
 
 const router = express.Router();
 
@@ -46,15 +60,11 @@ router.use((req, res, next) => {
 
   req.ownerId = userId;
   req.organizationId = organizationId;
-
   req.isAdmin = req.user.role === "Admin";
 
   req.accessScope = {
     organizationId,
-
-    ...(req.isAdmin
-      ? {}
-      : { createdBy: userId }),
+    ...(req.isAdmin ? {} : { createdBy: userId }),
   };
 
   next();
@@ -69,9 +79,13 @@ function roundAmount(value) {
 }
 
 function calculateInvoiceAmount(invoice) {
+  if (invoice.installments?.length) {
+    return invoiceAmounts(invoice);
+  }
+
   const subtotal = roundAmount(
     Number(invoice.quantity || 0) *
-    Number(invoice.price || 0)
+      Number(invoice.price || 0)
   );
 
   const gstAmount = roundAmount(
@@ -97,6 +111,8 @@ router.get("/", async (req, res) => {
   try {
     const userFilter = req.accessScope;
 
+    const dateRange = getDateRange(req.query);
+
     // ========================================
     // FETCH ALL MODULE DATA
     // ========================================
@@ -110,8 +126,9 @@ router.get("/", async (req, res) => {
       rentalMovements,
       contacts,
       serviceTickets,
+      quotations,
+      proformas,
     ] = await Promise.all([
-
       Lead.find(userFilter)
         .sort({ createdAt: -1 })
         .lean(),
@@ -144,7 +161,73 @@ router.get("/", async (req, res) => {
         .sort({ createdAt: -1 })
         .lean(),
 
+      Quotation.find(userFilter)
+        .select("status quotationType createdAt")
+        .lean(),
+
+      Proforma.find(userFilter)
+        .select("status createdAt")
+        .lean(),
     ]);
+
+    // ========================================
+    // NEW CRM LEAD ANALYTICS
+    // ========================================
+
+    const analytics = buildLeadAnalytics(
+      leads,
+      dateRange
+    );
+
+    // ========================================
+    // QUOTATION ANALYTICS
+    // ========================================
+
+    const filteredQuotations = filterByDate(
+      quotations,
+      dateRange
+    );
+
+    analytics.quotations = {
+      total: filteredQuotations.length,
+
+      sales: filteredQuotations.filter(
+        (quotation) =>
+          String(quotation.quotationType || "")
+            .toLowerCase() === "sales"
+      ).length,
+
+      rental: filteredQuotations.filter(
+        (quotation) =>
+          String(quotation.quotationType || "")
+            .toLowerCase() === "rental"
+      ).length,
+
+      byStatus: groupRecords(
+        filteredQuotations,
+        "status",
+        "Unknown"
+      ),
+    };
+
+    // ========================================
+    // PROFORMA ANALYTICS
+    // ========================================
+
+    const filteredProformas = filterByDate(
+      proformas,
+      dateRange
+    );
+
+    analytics.proformas = {
+      total: filteredProformas.length,
+
+      byStatus: groupRecords(
+        filteredProformas,
+        "status",
+        "Unknown"
+      ),
+    };
 
     // ========================================
     // FETCH RETURNS LINKED TO VISIBLE INVOICES
@@ -167,7 +250,7 @@ router.get("/", async (req, res) => {
         : [];
 
     // ========================================
-    // LEAD METRICS
+    // EXISTING ALL-TIME LEAD METRICS
     // ========================================
 
     const wonLeads = leads.filter(
@@ -228,19 +311,30 @@ router.get("/", async (req, res) => {
     // ========================================
 
     const activeInvoices = salesBilling.filter(
-      (invoice) =>
-        invoice.status !== "Cancelled"
+      (invoice) => invoice.status !== "Cancelled"
     );
 
     const paidInvoices = salesBilling.filter(
-      (invoice) =>
-        invoice.status === "Paid"
+      (invoice) => invoice.status === "Paid"
     );
 
     const unpaidInvoices = salesBilling.filter(
-      (invoice) =>
-        invoice.status === "Unpaid"
+      (invoice) => invoice.status === "Unpaid"
     );
+
+    // Only explicit rental invoices establish amounts due. A security deposit
+    // or a proforma is not a receipt against an invoice.
+    let rentalBilled = 0;
+    let rentalReceived = 0;
+    for (const order of rentalOrders) {
+      if (order.status === "Cancelled") continue;
+      for (const invoice of order.invoices || []) {
+        const amount = Math.round(Number(invoice?.amount) * 100);
+        if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+        rentalBilled += amount;
+        if (invoice.reference) rentalReceived += amount;
+      }
+    }
 
     const totalInvoiceAmount = roundAmount(
       activeInvoices.reduce(
@@ -252,21 +346,19 @@ router.get("/", async (req, res) => {
     );
 
     const totalReceivedAmount = roundAmount(
-      paidInvoices.reduce(
+      activeInvoices.reduce(
         (total, invoice) =>
           total +
-          calculateInvoiceAmount(invoice).totalAmount,
+          received(
+            invoice,
+            calculateInvoiceAmount(invoice).totalAmount
+          ),
         0
       )
     );
 
     const totalPendingPaymentAmount = roundAmount(
-      unpaidInvoices.reduce(
-        (total, invoice) =>
-          total +
-          calculateInvoiceAmount(invoice).totalAmount,
-        0
-      )
+      totalInvoiceAmount - totalReceivedAmount
     );
 
     // ========================================
@@ -289,13 +381,11 @@ router.get("/", async (req, res) => {
     );
 
     const completedRefunds = approvedReturns.filter(
-      (item) =>
-        item.refundStatus === "Refunded"
+      (item) => item.refundStatus === "Refunded"
     );
 
     const pendingRefunds = approvedReturns.filter(
-      (item) =>
-        item.refundStatus === "Pending"
+      (item) => item.refundStatus === "Pending"
     );
 
     // ========================================
@@ -338,7 +428,7 @@ router.get("/", async (req, res) => {
 
     const projectedNetReceivedAmount = roundAmount(
       totalNetReceivedAmount -
-      totalPendingRefundAmount
+        totalPendingRefundAmount
     );
 
     const totalReturnedQuantity =
@@ -366,7 +456,6 @@ router.get("/", async (req, res) => {
 
     const enrichedSalesBilling = salesBilling.map(
       (invoice) => {
-
         const linkedReturns =
           returnMap.get(String(invoice._id)) || [];
 
@@ -409,10 +498,10 @@ router.get("/", async (req, res) => {
           )
         );
 
-        const receivedAmount =
-          invoice.status === "Paid"
-            ? amounts.totalAmount
-            : 0;
+        const receivedAmount = received(
+          invoice,
+          amounts.totalAmount
+        );
 
         const netReceivedAmount = roundAmount(
           receivedAmount - refundedAmount
@@ -433,23 +522,18 @@ router.get("/", async (req, res) => {
         const availableReturnQuantity = Math.max(
           0,
           Number(invoice.quantity) -
-          returnedQuantity -
-          pendingReturnQuantity
+            returnedQuantity -
+            pendingReturnQuantity
         );
 
         let returnStatus = "No Return";
 
-        if (
-          returnedQuantity >= invoice.quantity
-        ) {
+        if (returnedQuantity >= invoice.quantity) {
           returnStatus = "Fully Returned";
-
         } else if (returnedQuantity > 0) {
           returnStatus = "Partially Returned";
-
         } else if (pending.length > 0) {
           returnStatus = "Return Pending";
-
         } else if (linkedReturns.length > 0) {
           returnStatus = "Return Rejected";
         }
@@ -461,10 +545,8 @@ router.get("/", async (req, res) => {
           refundedAmount >= amounts.totalAmount
         ) {
           refundStatus = "Fully Refunded";
-
         } else if (refunded.length > 0) {
           refundStatus = "Partially Refunded";
-
         } else if (awaitingRefund.length > 0) {
           refundStatus = "Refund Pending";
         }
@@ -515,7 +597,6 @@ router.get("/", async (req, res) => {
     // ========================================
 
     const summary = {
-
       // Lead Summary
 
       totalLeads: leads.length,
@@ -529,6 +610,14 @@ router.get("/", async (req, res) => {
       lostValue,
 
       conversionRate,
+
+      activeLeads: leads.filter(
+        (lead) => lead.active !== false
+      ).length,
+
+      inactiveLeads: leads.filter(
+        (lead) => lead.active === false
+      ).length,
 
       // Sales Order Summary
 
@@ -586,9 +675,32 @@ router.get("/", async (req, res) => {
       // Rental Summary
 
       totalRentalOrders: rentalOrders.length,
+      rentalBilledAmount: rentalBilled / 100,
+      rentalReceivedAmount: rentalReceived / 100,
+      rentalOutstandingAmount: (rentalBilled - rentalReceived) / 100,
 
       totalRentalMovements:
         rentalMovements.length,
+
+      // Quotation Summary
+
+      totalQuotations: quotations.length,
+
+      totalSalesQuotations: quotations.filter(
+        (quotation) =>
+          String(quotation.quotationType || "")
+            .toLowerCase() === "sales"
+      ).length,
+
+      totalRentalQuotations: quotations.filter(
+        (quotation) =>
+          String(quotation.quotationType || "")
+            .toLowerCase() === "rental"
+      ).length,
+
+      // Proforma Summary
+
+      totalProformas: proformas.length,
 
       // Contact Summary
 
@@ -632,6 +744,8 @@ router.get("/", async (req, res) => {
 
       summary,
 
+      analytics,
+
       leads,
 
       salesOrders,
@@ -648,10 +762,13 @@ router.get("/", async (req, res) => {
 
       serviceTickets,
     });
-
   } catch (error) {
-
-    // Log internal errors on the server only
+    if (error.statusCode === 400) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
 
     console.error("Dashboard Error:", error);
 
@@ -659,7 +776,6 @@ router.get("/", async (req, res) => {
       success: false,
       message: "Failed to fetch dashboard data",
     });
-
   }
 });
 

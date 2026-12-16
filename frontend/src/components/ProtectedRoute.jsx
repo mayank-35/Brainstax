@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Navigate,
   Outlet,
@@ -14,25 +14,31 @@ const BASE_URL = (
   .replace(/\/+$/, "")
   .replace(/\/api$/, "");
 
+function subscribeSession(notify) {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
+}
+
+function currentToken() {
+  return sessionStorage.getItem("token") || localStorage.getItem("token");
+}
+
 export default function ProtectedRoute() {
   const location = useLocation();
 
-  const [status, setStatus] = useState("loading");
-  const [user, setUser] = useState(null);
+  const token = useSyncExternalStore(subscribeSession, currentToken);
+  const [verification, setVerification] = useState(null);
+  const status = verification?.token === token ? verification.status : "loading";
+  const user = verification?.user;
+
+  const storage = sessionStorage.getItem("token")
+    ? sessionStorage
+    : localStorage;
 
   useEffect(() => {
+    const setStatus = (status, user = null) => setVerification({ token, status, user });
     let cancelled = false;
-
-    const storage = sessionStorage.getItem("token")
-      ? sessionStorage
-      : localStorage;
-
-    const token = storage.getItem("token");
-
-    if (!token) {
-      setStatus("unauthorized");
-      return;
-    }
+    if (!token) return;
 
     const verifySession = async () => {
       try {
@@ -45,7 +51,7 @@ export default function ProtectedRoute() {
           }
         );
 
-        if (cancelled) return;
+        if (cancelled || currentToken() !== token) return;
 
         const currentUser = response.data.user;
 
@@ -76,22 +82,19 @@ export default function ProtectedRoute() {
           JSON.stringify(currentUser)
         );
 
-        setUser(currentUser);
-
-        setStatus("authorized");
+        setStatus("authorized", currentUser);
 
       } catch (error) {
-        if (cancelled) return;
+        if (cancelled || currentToken() !== token) return;
 
         if (
           error.response?.status === 401 ||
           error.response?.status === 403
         ) {
-          localStorage.removeItem("token");
-          localStorage.removeItem("user");
-
-          sessionStorage.removeItem("token");
-          sessionStorage.removeItem("user");
+          if (storage.getItem("token") === token) {
+            storage.removeItem("token");
+            storage.removeItem("user");
+          }
 
           setStatus("unauthorized");
 
@@ -107,7 +110,9 @@ export default function ProtectedRoute() {
       cancelled = true;
     };
 
-  }, []);
+  }, [storage, token]);
+
+  if (!token) return <Navigate to="/" replace />;
 
   // ========================================
   // LOADING SCREEN

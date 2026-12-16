@@ -29,3 +29,40 @@ Thumbs.db
 # Coverage
 coverage/
 .postman/
+/figma-designs/
+
+# Local credentials and hosting state
+.npmrc
+.render/
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+*-firebase-adminsdk-*.json
+
+# Local QA output and database backups (keep test source)
+playwright-report/
+test-results/
+blob-report/
+/.qa/
+/brainstax-qa-*/
+/brainstax-polish/
+/brainstax-audit-*/
+/brainstax-release-*/
+backups/
+backup/
+backup*.zip
+backup*.json
+*backup*.tar.gz
+*-backup*.zip
+*_backup*.zip
+*.metadata.json.gz
+*.mdmp
+dump/
+*.bson
+*.bson.gz
+*.archive
+*.archive.gz
+*.bak

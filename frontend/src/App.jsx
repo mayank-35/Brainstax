@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -6,27 +7,36 @@ import {
 } from "react-router-dom";
 
 import Login from "./Pages/Login";
-import Dashboard from "./Pages/Dashboard";
-import Leads from "./Pages/Leads";
-import LeadOverview from "./Pages/LeadOverview";
-import Quotations from "./Pages/Quotations";
-import QuotationDetails from "./Pages/QuotationDetails";
-import SalesOrders from "./Pages/SalesOrders";
-import SalesOrderDetails from "./Pages/SalesOrderDetails";
-import SalesBilling from "./Pages/SalesBilling";
-import SalesReturn from "./Pages/SalesReturn";
-import RentalOrders from "./Pages/RentalOrders";
-import RentalMovement from "./Pages/RentalMovement";
-import Contacts from "./Pages/Contacts";
-import ServiceTickets from "./Pages/ServiceTickets";
-import Settings from "./Pages/Settings";
-import UserManagement from "./Pages/UserManagement";
+const Dashboard = lazy(() => import("./Pages/Dashboard"));
+const Leads = lazy(() => import("./Pages/Leads"));
+const LeadDetails = lazy(() => import("./Pages/LeadDetails"));
+const LeadOverview = lazy(() => import("./Pages/LeadOverview"));
+const Quotations = lazy(() => import("./Pages/Quotations"));
+const QuotationDetails = lazy(() => import("./Pages/QuotationDetails"));
+const SalesOrders = lazy(() => import("./Pages/SalesOrders"));
+const Proformas = lazy(() => import("./Pages/Proformas").then(module => ({ default: module.Proformas })));
+const ProformaDetails = lazy(() => import("./Pages/Proformas").then(module => ({ default: module.ProformaDetails })));
+const SalesOrderDetails = lazy(() => import("./Pages/SalesOrderDetails"));
+const SalesBilling = lazy(() => import("./Pages/SalesBilling"));
+const SalesReturn = lazy(() => import("./Pages/SalesReturn"));
+const RentalOrderDetails = lazy(() => import("./Pages/RentalOrderDetails"));
+const RentalOrders = lazy(() => import("./Pages/RentalOrders"));
+const RentalMovement = lazy(() => import("./Pages/RentalMovement"));
+const Contacts = lazy(() => import("./Pages/Contacts"));
+const Companies = lazy(() => import("./Pages/Companies").then(module => ({ default: module.Companies })));
+const CustomerDetails = lazy(() => import("./Pages/Companies").then(module => ({ default: module.CustomerDetails })));
+const ServiceTickets = lazy(() => import("./Pages/ServiceTickets"));
+const TicketDetails = lazy(() => import("./Pages/TicketDetails"));
+const Tasks = lazy(() => import("./Pages/Tasks"));
+const Settings = lazy(() => import("./Pages/Settings"));
+const UserManagement = lazy(() => import("./Pages/UserManagement"));
 
 import ProtectedRoute from "./components/ProtectedRoute";
 
 function App() {
   return (
     <BrowserRouter>
+      <Suspense fallback={<p role="status" className="p-6 text-purple-800">Loading page...</p>}>
       <Routes>
 
         {/* ========================================
@@ -51,6 +61,8 @@ function App() {
 
         <Route element={<ProtectedRoute />}>
 
+          <Route path="/proformas" element={<Proformas/>}/>
+          <Route path="/proformas/:id" element={<ProformaDetails/>}/>
           {/* Dashboard */}
 
           <Route
@@ -59,6 +71,12 @@ function App() {
           />
 
           {/* Lead Management */}
+          <Route path="/leads/:id" element={<LeadDetails/>}/>
+          <Route path="/contacts/:id" element={<CustomerDetails contact/>}/>
+          <Route path="/companies" element={<Companies/>}/>
+          <Route path="/tasks" element={<Tasks/>}/>
+          <Route path="/service-tickets/:id" element={<TicketDetails/>}/>
+          <Route path="/companies/:id" element={<CustomerDetails/>}/>
 
           <Route
             path="/leads"
@@ -106,6 +124,7 @@ function App() {
 
           {/* Rental Management */}
 
+          <Route path="/rental-orders/:id" element={<RentalOrderDetails/>}/>
           <Route
             path="/rental-orders"
             element={<RentalOrders />}
@@ -156,6 +175,7 @@ function App() {
         />
 
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

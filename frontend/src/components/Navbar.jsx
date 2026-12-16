@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffectEvent, useState, useEffect, useRef } from "react";
 import {
   useNavigate,
   useOutletContext,
@@ -192,7 +192,7 @@ export default function Navbar() {
   const [
     notificationLoading,
     setNotificationLoading,
-  ] = useState(false);
+  ] = useState(true);
 
   const [
     notificationError,
@@ -221,8 +221,6 @@ export default function Navbar() {
   // Update User Information
 
   useEffect(() => {
-    setUser(verifiedUser || getStoredUser());
-
     const updateUser = () => {
       const storedUser = getStoredUser();
 
@@ -322,7 +320,13 @@ export default function Navbar() {
 
   // Fetch Notifications
 
-  async function fetchNotifications() {
+  function fetchNotifications() {
+    setNotificationLoading(true);
+    setNotificationError("");
+    return requestNotifications();
+  }
+
+  async function requestNotifications() {
     notificationRequestRef.current?.abort();
 
     const controller =
@@ -330,9 +334,6 @@ export default function Navbar() {
 
     notificationRequestRef.current =
       controller;
-
-    setNotificationLoading(true);
-    setNotificationError("");
 
     try {
       const response = await axios.get(
@@ -724,11 +725,10 @@ export default function Navbar() {
     }
   }
 
-  // Load Notifications
+  const loadNotifications = useEffectEvent(requestNotifications);
 
   useEffect(() => {
-    setNotifications([]);
-    fetchNotifications();
+    loadNotifications();
 
     return () => {
       notificationRequestRef.current?.abort();
