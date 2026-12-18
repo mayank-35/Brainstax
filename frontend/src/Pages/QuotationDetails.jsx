@@ -1,3 +1,5 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import "../workspace.css";
 import { useState, useEffect, useRef } from "react";
 import {rentalDays} from "../components/useSalesPricing";
 import { useParams, useNavigate, useOutletContext } from "react-router-dom";
@@ -976,17 +978,17 @@ export default function QuotationDetails() {
         <Sidebar />
       </div>
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <div className="no-print">
           <Navbar />
         </div>
 
-        <div className="flex flex-col lg:flex-row min-h-[calc(100vh-80px)]">
+        <div className="flex flex-col lg:flex-row flex-1">
 
           {/* LEFT QUOTATION LIST */}
 
-          <aside className="no-print w-full lg:w-[242px] shrink-0 bg-[#f2f3f8] border-r border-purple-200">
+          <aside className="no-print w-full lg:w-[230px] shrink-0 bg-[#f2f3f8] border-r border-purple-200">
 
             <div className="p-4">
 
@@ -1103,7 +1105,7 @@ export default function QuotationDetails() {
               />
             </button>
 
-            <div className="max-h-[65vh] overflow-y-auto">
+            <div className="max-h-36 lg:max-h-[65vh] overflow-y-auto">
 
               {listLoading && (
                 <p className="p-5 text-xs text-gray-500">
@@ -1166,11 +1168,11 @@ export default function QuotationDetails() {
 
           {/* RIGHT DETAILS PANEL */}
 
-          <main className="flex-1 min-w-0 bg-white">
+          <main className="crm-page crm-document flex-1 min-w-0 bg-white">
 
             {/* TOP ACTION BAR */}
 
-            <div className="no-print flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-gray-200 bg-[#fcfaff]">
+            <div className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-gray-200 bg-[#fcfaff]">
 
               <button
                 title="Close quotation"
@@ -1204,7 +1206,7 @@ export default function QuotationDetails() {
                   <button disabled={converting} onClick={()=>setCancelReason("")} className="flex items-center gap-1 text-xs text-red-600">
                     <X size={13}/> Cancel Quote
                   </button>}
-                {cancelReason !== null && <dialog className="m-auto w-[min(94vw,574px)] rounded-xl backdrop:bg-black/30"
+                {cancelReason !== null && <dialog className="crm-popup m-auto w-[min(94vw,574px)] rounded-xl backdrop:bg-black/30"
                   ref={el=>{if(el && !el.open)el.showModal();}} onCancel={e=>{e.preventDefault();if(!converting)setCancelReason(null);}}>
                   <h2 className="border-b border-purple-400 p-5 text-lg text-purple-700">Cancel Quote</h2>
                   <div className="p-5">
@@ -1440,7 +1442,7 @@ export default function QuotationDetails() {
 
                   {/* QUOTATION INFORMATION */}
 
-                  <section className="bg-gradient-to-r from-[#f8f3ff] to-[#fdfcfe] px-5 lg:px-8 py-6">
+                  <section className="bg-gradient-to-r from-[#f6efff] to-[#fdfcfe] px-4 lg:px-7 py-5">
 
                     <div className="grid grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_220px] gap-6">
 
@@ -1792,7 +1794,7 @@ export default function QuotationDetails() {
 
                   <div className="no-print flex justify-center px-4 py-5 border-b border-gray-100">
 
-                    <div className="flex flex-wrap items-center justify-center border border-gray-200 rounded-xl bg-white overflow-hidden">
+                    <div className="record-tabs">
 
                       {tabs.map((tab) => {
                         const Icon = tab.icon;
@@ -1800,6 +1802,8 @@ export default function QuotationDetails() {
                         return (
                           <button
                             key={tab.name}
+                            aria-label={tab.name}
+                            aria-pressed={activeTab === tab.name}
                             onClick={() =>
                               setActiveTab(tab.name)
                             }
@@ -2143,31 +2147,16 @@ export default function QuotationDetails() {
               </>
             )}
 
-            {/* FOOTER */}
-
-            <footer className="no-print border-t border-gray-200 px-6 py-4 flex flex-wrap justify-between gap-2 text-xs text-gray-500">
-
-              <span>
-                © Brainstax | All Rights Reserved
-              </span>
-
-              <span className="text-[#6a0dad]">
-                {kind} Quotation
-              </span>
-
-            </footer>
-
           </main>
-
         </div>
-
+        <PageFooter />
       </div>
 
       {/* ADDRESS AND CONTACT DETAILS MODAL */}
 
       {addressModal && (
         <div
-          className="no-print fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          className="no-print crm-popup fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
           onClick={() =>
             setAddressModal(null)
           }

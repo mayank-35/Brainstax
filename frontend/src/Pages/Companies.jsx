@@ -1,3 +1,6 @@
+import { FilterBar } from "../components/WorkspaceUI";
+import RecordLayout from "../components/RecordLayout";
+import "../workspace.css";
 import {useState} from "react";
 import {Link,useParams,useOutletContext,useNavigate} from "react-router-dom";
 import axios from "axios";
@@ -71,18 +74,17 @@ export function Companies(){
       && (!status||status===(r.active?"Active":"Inactive")) && (!due||(due==="any"?r.salesDue+r.rentalDue:r[due])>0);
   }).sort((a,b)=>direction*(typeof a[sort]==="number"||typeof b[sort]==="number"?(a[sort]??-1)-(b[sort]??-1):
     String(a[sort]??"").localeCompare(String(b[sort]??""),"en",{numeric:true,sensitivity:"base"})));
-  return <Shell><main className="space-y-5 p-6">
+  return <Shell><main className="crm-page space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="mr-auto text-xl font-semibold">Company / Customers</h1>
       <Link to="/contacts" className={button}>Contact Book</Link><button className={button} onClick={()=>setAdding(true)}>+ Add Company</button></div>
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-      <input className={input+" sm:col-span-2"} value={search} placeholder="Company, contact, email, phone or city" onChange={e=>setSearch(e.target.value)}/>
+    <FilterBar count={[city,status,due,search].filter(Boolean).length} reset={()=>{setCity("");setDue("");setStatus("");setSearch("");}}>
+      <input aria-label="Search companies" className={input} value={search} placeholder="Company, contact, email, phone or city" onChange={e=>setSearch(e.target.value)}/>
       <select className={input} aria-label="City" value={city} onChange={e=>setCity(e.target.value)}><option value="">All cities</option>
         {[...new Set(list?.map(c=>c.city).filter(Boolean))].sort().map(c=><option key={c}>{c}</option>)}</select>
-      <select className={input} aria-label="Company status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option>Active</option><option>Inactive</option></select>
+      <select className={input+" extra-filter"} aria-label="Company status" value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option><option>Active</option><option>Inactive</option></select>
       <select className={input} aria-label="Outstanding" value={due} onChange={e=>setDue(e.target.value)}><option value="">All balances</option><option value="any">Any outstanding</option><option value="salesDue">Sales due</option><option value="rentalDue">Rental due</option></select>
-      <button className={button} onClick={()=>{setCity("");setDue("");setStatus("");setSearch("");}}>Clear filters</button>
-    </div>
-    <div className="overflow-auto rounded-xl border border-purple-200 bg-white">
+    </FilterBar>
+    <div className="crm-table directory-table" role="region" tabIndex={0} aria-label="Companies">
       <table className={table}><thead><tr>{Object.entries(columns).map(([key,title])=><th key={key} aria-sort={sort===key?(direction===1?"ascending":"descending"):"none"}>
         <button className="whitespace-nowrap" onClick={()=>setSort([key,sort===key?-direction:1])}>{title} {sort===key?(direction===1?"\u2191":"\u2193"):""}</button></th>)}</tr></thead>
         <tbody>{rows.map(r=><tr key={r._id} className="hover:bg-purple-50"><td><Link className="font-semibold text-purple-700" to={"/companies/"+r._id}>{r.name}</Link>
@@ -122,7 +124,11 @@ function LinkContact({company,close,reload}){
 }
 
 export function CustomerDetails({contact=false}){
-  const {id}=useParams();
+  const { id } = useParams();
+  return <RecordPage key={id} id={id} contact={contact} />;
+}
+
+function RecordPage({ id, contact }) {
   const path=contact?"/contacts":"/companies";
   const {record:r,error,reload}=useRecord(path+"/"+id,contact?"contact":"company");
   const [tab,setTab]=useState("Overview");
@@ -132,19 +138,19 @@ export function CustomerDetails({contact=false}){
   const orders=r.orders||[],payments=r.payments||[];
   const total=orders.filter(o=>o.status!=="Cancelled").reduce((n,o)=>n+o.total,0);
   const received=payments.reduce((n,p)=>n+p.amount,0);
-  return <Shell><main className="p-5 text-sm">
-    <div className="mb-4 flex items-center justify-between"><Link className="text-purple-700" to={path}>← {contact?"Contact Book":"Company / Customers"}</Link>
+  return <Shell><RecordLayout path={path}><main className="crm-page p-5 text-sm">
+    <div className="record-actions flex flex-wrap items-center justify-between gap-2"><Link className="text-purple-700" to={path}>← {contact?"Contact Book":"Company / Customers"}</Link>
       {contact?<Link className={button} to={"/contacts?edit="+id}>Edit Contact</Link>:<button className={button} onClick={()=>setEdit(true)}>Edit Company</button>}</div>
-    <div className="grid gap-6 rounded-t-xl bg-white p-6 md:grid-cols-3">
-      <div className="break-words"><h1 className="text-xl font-semibold">{r.name}</h1>
+    <div className="record-header grid gap-5 rounded-t-xl border-b border-purple-100 bg-white p-5 md:grid-cols-3">
+      <div className="space-y-1.5 break-words"><h1 className="text-xl font-semibold">{r.name}</h1>
         <p>{contact?r.designation:r.active?"Active":"Inactive"}</p><p>{r.phone}</p><p>{r.email}</p><p>{r.website}</p>
         <p>{[r.city,r.state,r.postalCode,r.country].filter(Boolean).join(", ")}</p></div>
       <div className="space-y-2 whitespace-pre-wrap break-words">{contact && <><b>{r.company}</b><p>{r.address}</p></>}
         {(!contact||r.companyId) && <><b>Billing address</b><p>{r.billingAddress||"-"}</p><b>Shipping address</b><p>{r.shippingAddress||"-"}</p></>}</div>
-      <div className="space-y-2 rounded-lg bg-purple-50 p-4"><p>Sales outstanding &middot; {money(r.salesDue)}</p>
+      <div className="customer-balance space-y-2 rounded-lg bg-[#f4ebff] p-4 text-purple-900"><p>Sales outstanding &middot; {money(r.salesDue)}</p>
         <p>Rental outstanding &middot; {money(r.rentalDue)}</p><p>Order value &middot; {money(total)}</p><p>Gross receipts &middot; {money(received)}</p></div>
     </div>
-    <div className="overflow-x-auto rounded-xl bg-white p-5">
+    <div className="record-body overflow-x-auto rounded-b-xl bg-white p-4">
       <Tabs names={["Overview","Leads","Quotations","Products","Order History","Payment History","Notes","Attachments","Activity"]} tab={tab} setTab={setTab}/>
       {tab==="Overview" && (contact?<div><p>{r.type} · {r.status}</p>
         {r.companyId && <Link className="text-purple-700" to={"/companies/"+r.companyId}>View company</Link>}</div>:
@@ -180,5 +186,5 @@ export function CustomerDetails({contact=false}){
     </div>
     {linking && <LinkContact company={r} close={()=>setLinking(false)} reload={reload}/>}
     {edit && <CompanyForm company={r} close={()=>setEdit(false)} reload={reload}/>}
-  </main></Shell>;
+  </main></RecordLayout></Shell>;
 }

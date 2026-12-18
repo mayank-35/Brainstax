@@ -1,3 +1,5 @@
+import RecordLayout from "../components/RecordLayout";
+import "../workspace.css";
 import {useState} from "react";
 import {Link,useParams,useOutletContext} from "react-router-dom";
 import {jsPDF} from "jspdf";
@@ -36,7 +38,11 @@ function Salespeople({value,onChange}){
 }
 
 export default function RentalOrderDetails(){
-  const {id}=useParams();
+  const { id } = useParams();
+  return <RecordPage key={id} id={id} />;
+}
+
+function RecordPage({ id }) {
   const admin=useOutletContext()?.user?.role==="Admin";
   const {record:r,error,reload}=useRecord("/rental-orders/"+id,"order");
   const [tab,setTab]=useState(()=>new URLSearchParams(window.location.search).has("billing")?"Billing":"Order");
@@ -118,15 +124,15 @@ export default function RentalOrderDetails(){
   const actions=closed?[]:r.approvalStatus==="Rejected"?["Pending Approval"]:
     r.approvalStatus==="Approved" || !r.approvalStatus?[]:[...(admin?["Approved","Rejected"]:[]),...(r.approvalStatus==="Pending Approval"?["Escalated"]:[])];
   return <Shell>
-    <main className="mx-auto max-w-7xl p-4 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+    <RecordLayout path="/rental-orders"><main className="crm-page mx-auto max-w-[1500px]">
+      <div className="record-actions flex flex-wrap items-center gap-2">
       <Link className="mr-auto text-purple-700" to="/rental-orders">← Rental Orders</Link>
       {admin&&!closed && <button className={button} onClick={()=>open("assign",{salesperson:r.salesperson||""})}>Assign salesperson</button>}
       {admin&&canMove && <button className={button} onClick={()=>open("extend")}>Extend rental</button>}
       {admin&&r.status==="Pending"&&!r.hasMovement&&!r.invoices.length && <button className={button} onClick={()=>open("cancel")}>Cancel order</button>}
       <button className={button} onClick={()=>exportOrder(false)}>Download PDF</button>
       <button className={button} onClick={()=>exportOrder(true)}>Print</button></div>
-      <div className="mt-4 grid gap-6 rounded-t-xl bg-gradient-to-r from-[#f7f1ff] to-white p-6 md:grid-cols-3">
+      <div className="record-header grid gap-5 rounded-t-xl border border-purple-100 bg-linear-to-r from-[#f7f1ff] to-white p-5 md:grid-cols-3">
         <div className="space-y-2"><h1 className="text-xl font-semibold text-purple-700">RO-{id.slice(-6).toUpperCase()}</h1>
           <p>{r.customerId?<Link className="text-purple-700" to={"/contacts/"+r.customerId}>{r.customer}</Link>:r.customer} · {r.company}</p><p>{asDate(r.startDate)} → {asDate(r.endDate)}</p>
           <p>Rental period · {days} days</p><p>{r.status} · {r.approvalStatus}</p></div>
@@ -146,9 +152,9 @@ export default function RentalOrderDetails(){
           {r.agreement && r.agreement.validUntil<asDate(r.returnDue) && <p className="text-amber-800">Agreement ends before the return deadline.</p>}
           {r.quotationId && <Link className="text-purple-700" to={"/quotations/"+r.quotationId}>View quotation</Link>}</div>
       </div>
-      <section className="overflow-auto rounded-xl bg-white p-5">
+      <section className="record-body overflow-auto rounded-xl bg-white p-5">
         <Tabs names={["Order","Activity","Movement","Notes","Attachments","Approval","Billing","Returns"]} tab={tab} setTab={setTab}/>
-        {tab==="Order" && <table className="w-full text-left text-xs [&_td]:p-4 [&_th]:p-4">
+        {tab==="Order" && <table className="w-full text-left text-xs [&_td]:p-3 [&_th]:p-3">
           <thead className="border-b border-purple-600 text-purple-700"><tr>{heading.map(h=><th key={h}>{h}</th>)}</tr></thead>
           <tbody>{cells.map((row,k)=><tr key={k} className="border-b border-gray-100">{row.map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody>
           <tfoot className="bg-purple-50"><tr><td colSpan={6}>Subtotal {money(r.subtotal??total)} &middot; Freight {r.freightMode} {money(r.freight)} &middot; GST {money(r.gstAmount)}</td><td>{money(total)}</td></tr></tfoot>
@@ -228,6 +234,6 @@ export default function RentalOrderDetails(){
             maxLength={type?undefined:200} checked={type==="checkbox"?!!draft[key]:undefined} value={draft[key]??""} onChange={e=>setDraft({...draft,[key]:type==="checkbox"?e.target.checked:e.target.value})}/>}
         </label>)}
       </Popup>}
-    </main>
+    </main></RecordLayout>
   </Shell>;
 }

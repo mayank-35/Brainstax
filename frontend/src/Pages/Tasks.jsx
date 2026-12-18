@@ -1,3 +1,5 @@
+import { SummaryGroup } from "../components/WorkspaceUI";
+import "../workspace.css";
 import { useEffect, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import axios from "axios";
@@ -628,9 +630,9 @@ function TaskDetails({ id, close, refresh }) {
 
         if (!busy) close();
       }}
-      className="m-auto max-h-[90vh] w-[min(96vw,850px)] overflow-y-auto rounded-2xl p-6 text-sm backdrop:bg-black/30"
+      className="crm-popup m-auto max-h-[90vh] w-[min(96vw,850px)] overflow-y-auto rounded-2xl p-4 sm:p-5 text-sm backdrop:bg-black/30"
     >
-      <div className="mb-5 flex items-center justify-between border-b border-purple-200 pb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-purple-200 pb-3">
         <div>
           <h2 className="text-lg font-semibold text-purple-700">
             Task Details
@@ -1452,7 +1454,8 @@ export function TaskList({ ticketId }) {
       {/* SUMMARY CARDS */}
 
       {!ticketId && (
-        <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+          <SummaryGroup title="Task filters">
+        <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {cards.map((card) => (
             <SummaryCard
               key={card.title}
@@ -1467,6 +1470,7 @@ export function TaskList({ ticketId }) {
             />
           ))}
         </div>
+          </SummaryGroup>
       )}
 
       {/* REMINDER BANNER */}
@@ -1579,7 +1583,7 @@ export function TaskList({ ticketId }) {
           </p>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="crm-table directory-table" role="region" aria-label="Tasks" tabIndex={0}>
           <table className="w-full whitespace-nowrap text-left text-xs">
             <thead className="bg-purple-50 text-purple-800">
               <tr>
@@ -1727,7 +1731,7 @@ export function TaskList({ ticketId }) {
 export default function Tasks() {
   return (
     <Shell>
-      <main className="p-4 md:p-6">
+      <main className="crm-page work-list p-4 md:p-6">
         <TaskList />
       </main>
     </Shell>

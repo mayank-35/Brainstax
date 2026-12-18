@@ -1,3 +1,11 @@
+import {
+  getReturnDeadline as getSharedReturnDeadline,
+  isRentalOverdue,
+} from "../utils/rentalOverdue";
+
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useState, useEffect } from "react";
 import { useOutletContext } from "react-router-dom";
 import axios from "axios";
@@ -213,6 +221,14 @@ export default function RentalMovement() {
   // SEARCH AND FILTER
   // ========================================
 
+  function getReturnDeadline(item) {
+    return getSharedReturnDeadline(item, rentalOrders);
+  }
+
+  function isOverdue(item) {
+    return isRentalOverdue(item, rentalOrders);
+  }
+
   const filteredMovements = movements.filter((item) => {
     const matchesSearch = [
       item._id,
@@ -229,7 +245,12 @@ export default function RentalMovement() {
 
     return (
       matchesSearch &&
-      (filter === "All" || item.status === filter)
+      (filter === "All" ||
+        (filter === "Overdue"
+          ? isOverdue(item)
+          : filter === "In Transit"
+          ? ["Dispatched", "In Transit"].includes(item.status)
+          : item.status === filter))
     );
   });
 
@@ -285,7 +306,7 @@ export default function RentalMovement() {
       quantity: item.quantity,
       dispatchDate: formatDate(item.dispatchDate),
       deliveryDate: formatDate(item.deliveryDate),
-      expectedReturn: formatDate(item.expectedReturn),
+      expectedReturn: getReturnDeadline(item),
       actualReturn: formatDate(item.actualReturn),
       condition: item.condition,
       status: item.status,
@@ -587,7 +608,7 @@ export default function RentalMovement() {
     {
       title: "In Transit",
       value: movements.filter(
-        (item) => item.status === "In Transit"
+        (item) => ["Dispatched", "In Transit"].includes(item.status)
       ).length,
       icon: Truck,
     },
@@ -605,6 +626,11 @@ export default function RentalMovement() {
       ).length,
       icon: CheckCircle,
     },
+    {
+      title: "Overdue",
+      value: movements.filter(isOverdue).length,
+      icon: Clock,
+    },
   ];
 
   return (
@@ -612,11 +638,11 @@ export default function RentalMovement() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-4 md:p-6">
+        <main className="crm-page transaction-list p-3 md:p-5">
 
           {/* PAGE HEADING */}
 
@@ -691,44 +717,6 @@ export default function RentalMovement() {
 
           {/* SUMMARY CARDS */}
 
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-
-            {stats.map(
-              ({ title, value, icon: Icon }) => (
-
-                <div
-                  key={title}
-                  className="bg-white border border-gray-200 rounded-xl p-5"
-                >
-
-                  <div className="flex justify-between items-center">
-
-                    <p className="text-sm text-gray-500">
-
-                      {title}
-
-                    </p>
-
-                    <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
-
-                      <Icon size={20} />
-
-                    </div>
-
-                  </div>
-
-                  <h2 className="text-3xl font-semibold text-purple-800 mt-3">
-
-                    {loading ? "..." : value}
-
-                  </h2>
-
-                </div>
-
-              )
-            )}
-
-          </div>
 
           {/* MOVEMENT TABLE */}
 
@@ -799,7 +787,7 @@ export default function RentalMovement() {
 
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table" tabIndex={0} role="region" aria-label="Rental movements">
 
               <table className="w-full text-sm text-left whitespace-nowrap">
 
@@ -927,9 +915,7 @@ export default function RentalMovement() {
 
                         <td className="px-4 py-4">
 
-                          {formatDate(
-                            item.expectedReturn
-                          )}
+                          {getReturnDeadline(item) || "-"}
 
                         </td>
 
@@ -972,6 +958,13 @@ export default function RentalMovement() {
                             {item.status}
 
                           </span>
+
+                          {isOverdue(item) &&
+                            item.status !== "Overdue" && (
+                              <span className="ml-2 inline-flex px-3 py-1 rounded-full text-xs bg-red-100 text-red-700">
+                                Overdue
+                              </span>
+                            )}
 
                         </td>
 
@@ -1081,7 +1074,54 @@ export default function RentalMovement() {
 
           </div>
 
-        </main>
+        <div className="order-totals grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-4">
+
+            {stats.map(
+              ({ title, value, icon: Icon }) => (
+
+                <div
+                  key={title}
+                  className="bg-white border border-gray-200 rounded-xl p-5"
+                >
+
+                  <div className="flex justify-between items-center">
+
+                    <p className="text-sm text-gray-500">
+
+                      {title}
+
+                    </p>
+
+                    <div className={`p-2 rounded-lg ${
+  title === "Overdue"
+    ? "bg-red-100 text-red-700"
+    : "bg-purple-100 text-purple-700"
+}`}>
+
+                      <Icon size={20} />
+
+                    </div>
+
+                  </div>
+
+                  <h2 className={`text-3xl font-semibold mt-3 ${
+  title === "Overdue"
+    ? "text-red-700"
+    : "text-purple-800"
+}`}>
+
+                    {loading ? "..." : value}
+
+                  </h2>
+
+                </div>
+
+              )
+            )}
+
+          </div>
+          </main>
+        <PageFooter />
 
       </div>
 
@@ -1089,7 +1129,7 @@ export default function RentalMovement() {
 
       {showModal && (
 
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <ModalFrame label="Rental movement" onDismiss={closeModal} busy={saving}>
 
           <div className="bg-white rounded-xl w-full max-w-xl p-6 max-h-[90vh] overflow-y-auto">
 
@@ -1522,7 +1562,7 @@ export default function RentalMovement() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 

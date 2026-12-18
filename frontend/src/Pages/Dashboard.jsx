@@ -2,14 +2,18 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
+import { useRecord } from "../components/recordApi";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
 import DashboardAnalytics from "../components/DashboardAnalytics";
+import { isRentalOverdue } from "../utils/rentalOverdue";
 
 import {
   CalendarDays,
   Plus,
-  Trophy,
+  Crown,
+  ArrowRight,
+  Users,
   RefreshCw,
   Wallet,
   Receipt,
@@ -114,6 +118,18 @@ function getDashboardRange(period, from, to) {
         to: end,
       };
 
+    case "lastMonth":
+    case "lastQuarter":
+    case "lastYear": {
+      const months = { lastMonth: 1, lastQuarter: 3, lastYear: 12 }[period];
+      const boundary = Math.floor(today.getUTCMonth() / months) * months;
+      const year = today.getUTCFullYear();
+      return {
+        from: format(new Date(Date.UTC(year, boundary - months, 1))),
+        to: format(new Date(Date.UTC(year, boundary, 0))),
+      };
+    }
+
     case "custom":
       return {
         ...(from ? { from } : {}),
@@ -137,19 +153,19 @@ function localDate(date) {
 // ANALYTICS HELPERS
 // ========================================
 
+function cleanName(value) {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
 function groupData(items, field) {
   const counts = new Map();
-
-  items.forEach((item) => {
-    const name = item[field] || "Others";
-
-    counts.set(name, (counts.get(name) || 0) + 1);
-  });
-
-  return Array.from(counts, ([name, value]) => ({
-    name,
-    value,
-  })).sort((a, b) => b.value - a.value);
+  for (const item of items) {
+    const name = cleanName(item[field]) || "Others";
+    const key = field === "location" ? name.toLowerCase() : name;
+    if (!counts.has(key)) counts.set(key, { name, value: 0 });
+    counts.get(key).value++;
+  }
+  return [...counts.values()].sort((a, b) => b.value - a.value);
 }
 
 function percentageData(items) {
@@ -170,76 +186,92 @@ function percentageData(items) {
 // multi-product orders containing an items array.
 
 function groupProducts(orders) {
+  const idsBySku = new Map();
+  const keysByName = new Map();
   const counts = new Map();
 
-  for (const order of orders) {
-    const names = new Set();
+  // A null entry marks an ambiguous alias. Never use it to join products.
+  function register(index, alias, key) {
+    if (!alias || !key) return;
+    if (!index.has(alias)) index.set(alias, key);
+    else if (index.get(alias) !== key) index.set(alias, null);
+  }
 
-    const items =
-      Array.isArray(order.items) && order.items.length
-        ? order.items
-        : Array.isArray(order.products) &&
-            order.products.length
-          ? order.products
-          : [];
+  function product(item) {
+    const sku = cleanName(item.sku);
+    const name = [item.name, item.productName, item.product, item.product?.name, sku]
+      .map(cleanName).find(Boolean);
+    const id = item.productId?._id ?? item.productId ?? item.product?._id;
+    const key = id != null && id !== "" ? "id:" + id : null;
+    register(idsBySku, sku, key);
+    return { key, sku, name, alias: name?.toLowerCase() };
+  }
 
-    if (items.length) {
-      for (const item of items) {
-        const name = [
-          item.name,
-          item.productName,
-          item.product,
-          item.sku,
-        ].find(
-          (value) =>
-            typeof value === "string" &&
-            value.trim()
-        );
+  const lines = orders.map(order => {
+    const items = [order.items, order.products].find(list => Array.isArray(list) && list.length);
+    const entries = (items || []).filter(Boolean).map(product).filter(line => line.name || line.key);
+    if (entries.length) return entries;
+    const { product: legacyName, productId, sku } = order;
+    return [product({ product: legacyName, productId, sku })];
+  });
 
-        if (name) {
-          names.add(name.trim());
-        }
-      }
-    }
-
-    if (
-      !names.size &&
-      typeof order.product === "string" &&
-      order.product.trim()
-    ) {
-      names.add(order.product.trim());
-    }
-
-    if (!names.size) {
-      names.add("Unknown Product");
-    }
-
-    for (const name of names) {
-      counts.set(name, (counts.get(name) || 0) + 1);
+  for (const entries of lines) {
+    for (const line of entries) {
+      if (!line.key && line.sku) line.key = idsBySku.get(line.sku) || "sku:" + line.sku;
+      register(keysByName, line.alias, line.key);
     }
   }
 
-  return Array.from(counts, ([name, value]) => ({
-    name,
-    value,
-  })).sort((a, b) => b.value - a.value);
+  for (const entries of lines) {
+    const seen = new Set();
+    for (const { key, alias, name, sku } of entries) {
+      const identity = key || keysByName.get(alias) || "name:" + (alias || "");
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      if (!counts.has(identity)) {
+        counts.set(identity, { key: identity, name: name || "Unknown Product", sku, value: 0 });
+      }
+      const row = counts.get(identity);
+      if (!row.sku && sku) row.sku = sku;
+      if (name && row.name === "Unknown Product") row.name = name;
+      row.value++;
+    }
+  }
+
+  for (const row of counts.values()) {
+    if (keysByName.get(row.name.toLowerCase()) === null && row.sku) {
+      row.name += " (" + row.sku + ")";
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.value - a.value);
+}
+
+function RewardShield() {
+  return (
+    <svg viewBox="0 0 120 132" aria-hidden="true" className="w-1/4 max-w-36 shrink-0 -rotate-12">
+      <path fill="#670090" d="M60 2Q83 2 99 14Q100 25 115 32Q119 106 60 130Q1 106 5 32Q20 25 21 14Q37 2 60 2Z" />
+      <path fill="#ef8700" d="M60 10Q78 10 94 20Q96 30 107 36Q110 98 60 120Q10 98 13 36Q24 30 26 20Q42 10 60 10Z" />
+      <path fill="#ffb51d" d="M60 18Q76 18 89 26L99 40Q98 92 60 111Q22 92 21 40L31 26Q44 18 60 18Z" />
+      <circle cx="60" cy="62" r="31" fill="#ffc94e" />
+      <path fill="#ffe38b" stroke="#ffda70" strokeWidth="6" strokeLinejoin="round" d="M60 41 67 54 82 57 71 68 73 82 60 75 47 82 49 68 38 57 53 54Z" />
+      <path d="M95 60Q93 72 85 82" stroke="white" strokeWidth="7" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 // ========================================
 // COMMON DASHBOARD COMPONENTS
 // ========================================
 
-function Card({ title, children }) {
+function Card({ title, children, label, tint }) {
   return (
-    <div className="min-w-0 bg-white border border-gray-200 rounded-xl p-5">
-      <div className="flex items-center justify-between gap-2 mb-5">
+    <div className={`min-w-0 border border-gray-200 rounded-2xl p-4 [overflow-wrap:anywhere] ${tint ? "bg-[#faf5ff]" : "bg-white"}`}>
+      <div className="flex items-center justify-between gap-2 mb-3">
         <h3 className="font-semibold text-sm">
           {title}
         </h3>
 
-        <span className="text-xs bg-purple-50 px-2 py-1 rounded text-purple-700">
-          Sales
-        </span>
+        {label && <span className="text-[11px] bg-gray-100 px-2 py-0.5 rounded text-gray-600">{label}</span>}
       </div>
 
       {children}
@@ -356,22 +388,22 @@ function ProgressList({ data }) {
   if (!data.length) return <EmptyData />;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {percentageData(data).map((item) => (
-        <div key={item.name}>
+        <div key={item.key ?? item.name}>
           <div className="flex justify-between gap-2 text-xs mb-2">
             <span className="font-medium">
               {item.name}
             </span>
 
             <span className="text-gray-400">
-              {item.percentage}%
+              {item.value} &middot; {item.percentage}%
             </span>
           </div>
 
-          <div className="h-3 bg-purple-100 rounded-full overflow-hidden">
+          <div className="h-3 bg-[#e3cdef] rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-purple-800 to-purple-500"
+              className="h-full bg-gradient-to-r from-[#700ba8] to-[#943bce]"
               style={{
                 width: `${item.percentage}%`,
               }}
@@ -387,7 +419,7 @@ function ProgressList({ data }) {
 // DONUT CHART
 // ========================================
 
-function DonutChart({ data }) {
+function DonutChart({ data, compact = false }) {
   if (
     !data.length ||
     !data.some((item) => item.value > 0)
@@ -398,8 +430,8 @@ function DonutChart({ data }) {
   const chartData = percentageData(data);
 
   return (
-    <div>
-      <div className="h-44">
+    <div className={compact ? "grid grid-cols-2 items-center gap-2" : ""}>
+      <div className={compact ? "order-last min-w-0 h-36" : "h-44"}>
         <ResponsiveContainer
           width="100%"
           height="100%"
@@ -409,13 +441,14 @@ function DonutChart({ data }) {
               data={chartData}
               dataKey="value"
               nameKey="name"
-              innerRadius={50}
-              outerRadius={80}
+              innerRadius="58%"
+              outerRadius="94%"
+              isAnimationActive={false}
               stroke="none"
             >
               {chartData.map((item, index) => (
                 <Cell
-                  key={item.name}
+                  key={item.key ?? item.name}
                   fill={colors[index % colors.length]}
                 />
               ))}
@@ -426,14 +459,16 @@ function DonutChart({ data }) {
         </ResponsiveContainer>
       </div>
 
-      <div className="flex flex-wrap gap-3 mt-3">
+      <div className={compact
+        ? "min-w-0 max-h-36 overflow-y-auto space-y-2 text-[11px]"
+        : "flex flex-wrap gap-2 mt-2 text-[11px]"}>
         {chartData.map((item, index) => (
           <div
-            key={item.name}
-            className="flex items-center gap-1 text-xs text-gray-500"
+            key={item.key ?? item.name}
+            className="flex items-center gap-1 text-gray-500"
           >
             <span
-              className="w-2.5 h-2.5"
+              className="w-2.5 h-2.5 shrink-0"
               style={{
                 backgroundColor:
                   colors[index % colors.length],
@@ -449,8 +484,89 @@ function DonutChart({ data }) {
 }
 
 // ========================================
-// MAIN DASHBOARD
-// ========================================
+// Sales and tasks
+
+function Salespeople({ people }) {
+  if (!people.length) {
+    return (
+      <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+        <span className="rounded-full bg-white p-4 text-purple-600">
+          <Users size={28} aria-hidden="true" />
+        </span>
+        <p className="text-sm font-semibold text-gray-800">No salesperson rankings yet</p>
+        <p className="max-w-56 text-xs leading-5 text-gray-600">
+          No assigned salesperson data is available for this period. Try a wider date range.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className="flex justify-center items-start pt-6 pb-5">
+        {people.slice(0, 3).map((person, index) => (
+          <div key={person.id} className={`w-1/3 px-1 text-center text-xs ${index === 0 ? "order-2" : index === 1 ? "order-1 mt-5" : "order-3 mt-5"}`}>
+            <div className="relative mx-auto mb-3 grid place-items-center rounded-full border-2 border-[#700ba8] bg-purple-100 size-14 text-lg text-purple-900">
+              {!index && <Crown className="absolute -top-6 text-amber-400 fill-amber-300" />}
+              {person.name.slice(0, 1).toUpperCase()}
+              <span className="absolute -bottom-2 bg-[#700ba8] text-white rounded-full text-xs size-5 leading-5">{index + 1}</span>
+            </div>
+            <strong>{person.name}</strong>
+            <p className="mt-1 text-[11px]">{currency(person.wonValue)}</p>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-1 max-h-56 overflow-auto">
+        {people.slice(3).map((person, index) => (
+          <div key={person.id} className="flex gap-2 bg-white p-2 rounded-lg text-xs">
+            <span>{index + 4}</span>{person.name}
+            <span className="ml-auto text-purple-700">{currency(person.wonValue)}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function TaskSummary() {
+  const navigate = useNavigate();
+  const { record, error } = useRecord("/tasks", "tasks");
+  const now = new Date();
+  const sunday = new Date(now);
+  sunday.setDate(now.getDate() + (7 - now.getDay()) % 7);
+  const open = (record || []).filter(task => task.status !== "Completed");
+  const dates = open.filter(task => task.due).map(task => new Date(task.due));
+  const today = localDate(now);
+
+  return (
+    <Card title="Tasks Management" label={
+      <button type="button" onClick={() => navigate("/tasks")} className="bg-[#700ba8] text-white rounded px-3 py-1.5 cursor-pointer">
+        View All Tasks
+      </button>
+    }>
+      {error ? <p role="alert">Task data unavailable</p> : !record ? "Loading tasks..." : (
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              ["Due Today", dates.filter(date => localDate(date) === today).length],
+              ["Due This Week", dates.filter(date => localDate(date) >= today && localDate(date) <= localDate(sunday)).length],
+              ["Overdue", dates.filter(date => date < now).length],
+            ].map(([name, count]) => (
+              <div key={name} className="rounded-lg bg-purple-50 p-2 text-xs text-purple-700">
+                {name}
+                <p className={name === "Overdue" ? "text-lg text-red-600" : "text-lg text-gray-800"}>{count}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 mt-3 text-xs text-purple-700">
+            {groupData(open, "type").map(item => (
+              <span key={item.key ?? item.name} className="border border-purple-400 rounded-lg px-3 py-2">{item.name} &middot; {item.value}</span>
+            ))}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -546,6 +662,10 @@ export default function Dashboard() {
   const salesReturns = data?.salesReturns || [];
   const rentalOrders = data?.rentalOrders || [];
   const rentalMovements = data?.rentalMovements || [];
+
+  const overdueRentalMovements = rentalMovements.filter(
+    (item) => isRentalOverdue(item, rentalOrders)
+  ).length;
   const contacts = data?.contacts || [];
   const serviceTickets = data?.serviceTickets || [];
 
@@ -1017,7 +1137,7 @@ export default function Dashboard() {
 
           {/* Dashboard Heading */}
 
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
             <div>
               <h1 className="text-2xl font-semibold">
                 Dashboard
@@ -1114,13 +1234,13 @@ export default function Dashboard() {
               </button>
             </div>
           ) : (
-            <div className="bg-white border border-purple-200 rounded-2xl p-3 sm:p-5">
+            <div className="bg-white border border-purple-200 rounded-2xl p-3 sm:p-4">
 
               {/* Quick Metrics */}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
                 <div className="flex flex-wrap items-center gap-4">
-                  <h2 className="font-bold text-lg">
+                  <h2 className="font-semibold text-base">
                     Quick Metrics
                   </h2>
 
@@ -1160,6 +1280,9 @@ export default function Dashboard() {
                         This Month
                       </option>
 
+                      <option value="lastMonth">Last Month</option>
+                      <option value="lastQuarter">Last Quarter</option>
+                      <option value="lastYear">Last Year</option>
                       <option value="custom">
                         Custom Range
                       </option>
@@ -1213,10 +1336,8 @@ export default function Dashboard() {
                 </button>
               </div>
 
-              <p className="text-xs text-gray-500 mb-4">
-                Date range applies to lead, quotation and
-                proforma analytics using creation dates (UTC).
-                Financial summaries remain all-time.
+              <p className="text-[11px] text-gray-500 mb-2">
+                UTC creation dates filter Quick Metrics, salespeople, lead sources, and CRM analytics. Other summaries are all-time or current.
               </p>
 
               {loading && (
@@ -1229,35 +1350,16 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {/* Quick Metric Cards */}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 mb-6">
-                {metrics.map((item) => (
-                  <div
-                    key={item.title}
-                    className="border border-gray-200 rounded-xl p-5"
-                  >
-                    <p className="text-sm text-gray-500">
-                      {item.title} →
-                    </p>
-
-                    <h2 className="text-xl font-semibold mt-3 break-words">
-                      {item.value}
-                    </h2>
-
-                    <div className="flex items-center justify-between gap-2 mt-3">
-                      <span className="flex items-center gap-1 text-xs text-green-600">
-                        <span className="w-2 h-2 rounded-full bg-green-500" />
-
-                        Database data
-                      </span>
-
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-3">
+                {metrics.map(item => (
+                  <div key={item.title} className="min-w-0 border border-gray-200 rounded-lg px-5 py-4">
+                    <p className="flex items-center gap-1 text-sm text-gray-500">{item.title} <ArrowRight size={13} aria-hidden="true" /></p>
+                    <div className="flex flex-wrap items-end justify-between gap-1 mt-2">
+                      <h2 className="text-base font-medium break-all">{item.value}</h2>
                       <button
                         type="button"
-                        onClick={() =>
-                          navigate(item.route)
-                        }
-                        className="bg-[#700ba8] text-white text-xs px-3 py-2 rounded-md cursor-pointer"
+                        onClick={() => navigate(item.route)}
+                        className="bg-[#700ba8] hover:bg-purple-900 text-white text-xs px-3 py-1.5 rounded-md cursor-pointer"
                       >
                         View All
                       </button>
@@ -1266,202 +1368,41 @@ export default function Dashboard() {
                 ))}
               </div>
 
-              {/* New CRM Analytics */}
-
-              <DashboardAnalytics
-                analytics={analytics}
-              />
-
-              {/* Financial Overview */}
-
-              <div className="mb-6">
-                <div className="flex flex-wrap items-center gap-2 mb-4">
-                  <Wallet
-                    size={21}
-                    className="text-purple-700"
-                  />
-
-                  <h2 className="font-bold text-lg">
-                    Sales & Financial Overview
-                  </h2>
-
-                  <span className="text-xs text-gray-500 bg-gray-100 rounded-md px-2 py-1">
-                    All Time
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                  {financialMetrics.map((item) => (
-                    <FinancialCard
-                      key={item.title}
-                      {...item}
-                      onClick={() =>
-                        navigate(item.route)
-                      }
-                    />
-                  ))}
-                </div>
-
-                {/* Projected Net Received */}
-
-                <div className="mt-3 bg-purple-50 border border-purple-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-purple-800">
-                      Projected Net Received
-                    </p>
-
-                    <p className="text-xs text-gray-500 mt-1">
-                      Expected balance after completing all
-                      approved pending refunds.
-                    </p>
-                  </div>
-
-                  <h2 className="text-xl font-semibold text-purple-800">
-                    {currency(
-                      summary.projectedNetReceivedAmount
-                    )}
-                  </h2>
-                </div>
-              </div>
-
-              {/* Sales Order Approval */}
-
-              <div className="mb-6">
-                <div className="flex items-center gap-2 mb-4">
-                  <ShoppingCart
-                    size={21}
-                    className="text-purple-700"
-                  />
-
-                  <h2 className="font-bold text-lg">
-                    Sales Order Approval
-                  </h2>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {approvalMetrics.map((item) => (
-                    <StatusCard
-                      key={item.title}
-                      {...item}
-                      onClick={() =>
-                        navigate("/sales-orders")
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Sales Return Summary */}
-
-              <div className="mb-6">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <div className="flex items-center gap-2">
-                    <RotateCcw
-                      size={21}
-                      className="text-purple-700"
-                    />
-
-                    <h2 className="font-bold text-lg">
-                      Sales Return Summary
-                    </h2>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate("/sales-returns")
-                    }
-                    className="text-xs bg-[#700ba8] text-white px-3 py-2 rounded-lg cursor-pointer"
-                  >
-                    View Sales Returns
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-                  {returnMetrics.map((item) => (
-                    <StatusCard
-                      key={item.title}
-                      {...item}
-                      onClick={() =>
-                        navigate("/sales-returns")
-                      }
-                    />
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
-                  {[
-                    [
-                      "Returned Quantity",
-                      summary.totalReturnedQuantity || 0,
-                    ],
-                    [
-                      "Completed Refunds",
-                      summary.completedRefunds || 0,
-                    ],
-                    [
-                      "Pending Refund Requests",
-                      summary.pendingRefunds || 0,
-                    ],
-                  ].map(([name, value]) => (
-                    <div
-                      key={name}
-                      className="border border-gray-200 rounded-xl p-4"
-                    >
-                      <p className="text-xs text-gray-500">
-                        {name}
-                      </p>
-
-                      <h3 className="text-xl font-semibold text-purple-700 mt-2">
-                        {value}
-                      </h3>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Module Overview */}
-
-              <div className="flex items-center gap-2 mb-4">
-                <h2 className="font-bold text-lg">
-                  Module Overview
-                </h2>
-
-                <span className="text-xs text-gray-500">
-                  All Time
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
-                {moduleStats.map((item) => (
-                  <button
-                    type="button"
-                    key={item.name}
-                    onClick={() =>
-                      navigate(item.route)
-                    }
-                    className="text-left bg-purple-50 border border-purple-100 rounded-xl p-4 hover:bg-purple-100 cursor-pointer"
-                  >
-                    <p className="text-xs text-purple-600">
-                      {item.name}
-                    </p>
-
-                    <h2 className="text-2xl font-semibold text-purple-800 mt-2">
-                      {item.value}
-                    </h2>
-                  </button>
-                ))}
-              </div>
-
               {/* Existing Charts */}
 
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
-                <Card title="Top Locations">
-                  <ProgressList data={locations} />
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[35fr_25fr_40fr] md:max-xl:[&>*:last-child]:col-span-2 gap-3 mb-4">
+                <Card title="Top Locations" label="All-time leads">
+                  <div className="max-h-56 overflow-auto">
+                    <ProgressList data={locations} />
+                  </div>
                 </Card>
 
-                <Card title="Rental Movement Summary">
+                <Card title="Rental Movement Summary" label="Rental">
                   <DonutChart data={meters} />
+
+                  <button
+                    type="button"
+                    onClick={() => navigate("/rental-movement")}
+                    className={`mt-4 w-full flex items-center justify-between gap-2 rounded-lg border px-3 py-3 text-sm transition-colors cursor-pointer ${
+                      overdueRentalMovements > 0
+                        ? "bg-red-50 border-red-200 text-red-600 hover:bg-red-100"
+                        : "bg-green-50 border-green-200 text-green-700 hover:bg-green-100"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Clock size={17} />
+                      <span className="font-medium">
+                        Overdue Movements
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-lg font-semibold">
+                        {overdueRentalMovements}
+                      </span>
+                      <ArrowRight size={15} />
+                    </div>
+                  </button>
                 </Card>
 
                 <Card title="Sales Performance">
@@ -1471,8 +1412,14 @@ export default function Dashboard() {
                       height="100%"
                     >
                       <BarChart data={performance}>
+                        <defs>
+                          <linearGradient id="completedSales">
+                            <stop stopColor="#700ba8" />
+                            <stop offset="1" stopColor="#963acb" />
+                          </linearGradient>
+                        </defs>
                         <CartesianGrid
-                          strokeDasharray="3 3"
+                          stroke="#eeeeee"
                         />
 
                         <XAxis
@@ -1480,14 +1427,14 @@ export default function Dashboard() {
                           tick={{ fontSize: 10 }}
                         />
 
-                        <YAxis
+                        <YAxis width={32}
                           allowDecimals={false}
                           tick={{ fontSize: 10 }}
                         />
 
                         <Tooltip />
 
-                        <Legend />
+                        <Legend align="left" iconSize={9} wrapperStyle={{ fontSize: 11 }} />
 
                         <Bar
                           dataKey="total"
@@ -1499,7 +1446,7 @@ export default function Dashboard() {
                         <Bar
                           dataKey="completed"
                           name="Completed"
-                          fill="#700ba8"
+                          fill="url(#completedSales)"
                           radius={[4, 4, 0, 0]}
                         />
                       </BarChart>
@@ -1508,248 +1455,459 @@ export default function Dashboard() {
                 </Card>
               </div>
 
-              {/* Return and Refund Charts */}
-
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
-                <Card title="Sales Return Status">
-                  <DonutChart data={returnStatuses} />
-                </Card>
-
-                <Card title="Refund Status">
-                  <DonutChart data={refundStatuses} />
-                </Card>
-
-                <Card title="Payment & Refund Overview">
-                  <div className="space-y-3">
-                    {[
-                      {
-                        name: "Total Received",
-                        value:
-                          summary.totalReceivedAmount,
-                        color: "text-green-700",
-                      },
-                      {
-                        name: "Completed Refunds",
-                        value:
-                          summary.totalRefundedAmount,
-                        color: "text-red-600",
-                      },
-                      {
-                        name: "Pending Refunds",
-                        value:
-                          summary.totalPendingRefundAmount,
-                        color: "text-orange-600",
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.name}
-                        className="flex flex-wrap justify-between gap-2 border-b border-gray-100 pb-3 text-sm"
-                      >
-                        <span className="text-gray-500">
-                          {item.name}
-                        </span>
-
-                        <span
-                          className={`font-semibold ${item.color}`}
-                        >
-                          {currency(item.value)}
-                        </span>
-                      </div>
-                    ))}
-
-                    <div className="bg-purple-50 rounded-lg p-4">
-                      <p className="text-xs text-purple-700">
-                        Net Received
-                      </p>
-
-                      <h3 className="text-xl font-semibold text-purple-800 mt-2">
-                        {currency(
-                          summary.totalNetReceivedAmount
-                        )}
-                      </h3>
-                    </div>
-                  </div>
-                </Card>
-              </div>
-
               {/* Leaderboards */}
 
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
-                <Card title="Customer Leaderboard">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[34fr_34fr_32fr] gap-3 mb-4">
+                <Card title="Customer Leaderboard" label="Sales">
                   <p className="text-xs text-gray-400 mb-3">
-                    MOST ACTIVE
+                    MOST ACTIVE CUSTOMERS
                   </p>
 
                   {!customers.length && <EmptyData />}
 
-                  {customers.slice(0, 5).map((item) => (
+                  {customers.slice(0, 3).map((item) => (
                     <div
-                      key={item.name}
-                      className="flex justify-between gap-2 bg-purple-50 rounded-lg p-3 mb-2 text-sm"
+                      key={item.key ?? item.name}
+                      className="flex justify-between gap-2 bg-purple-50 rounded-lg p-2.5 mb-1 text-xs"
                     >
                       <span>{item.name}</span>
 
                       <span className="text-purple-700 shrink-0">
-                        {item.value} Orders
+                        {item.value} {item.value === 1 ? "Order" : "Orders"}
                       </span>
                     </div>
                   ))}
 
                   <p className="text-xs text-gray-400 mt-6 mb-3">
-                    ORDER PERFORMANCE
+                    PRODUCTS BY ORDER COUNT
                   </p>
 
                   {!products.length && <EmptyData />}
 
-                  {products.slice(0, 5).map((item) => (
+                  {products.slice(0, 4).map((item) => (
                     <div
-                      key={item.name}
-                      className="flex justify-between gap-2 bg-purple-50 rounded-lg p-3 mb-2 text-sm"
+                      key={item.key ?? item.name}
+                      className="flex justify-between gap-2 bg-purple-50 rounded-lg p-2.5 mb-1 text-xs"
                     >
                       <span>{item.name}</span>
 
                       <span className="text-purple-700 shrink-0">
-                        {item.value} Orders
+                        {item.value} {item.value === 1 ? "Order" : "Orders"}
                       </span>
                     </div>
                   ))}
                 </Card>
 
-                {/* Recent Activities */}
+                <Card title="Salesperson Leaderboard" label="Won lead value" tint>
+                  <Salespeople people={(analytics?.salespersonPerformance || [])
+                    .filter(person => person.id !== "unassigned")
+                    .sort((a, b) => b.wonValue - a.wonValue || b.won - a.won)} />
+                </Card>
 
-                <Card title="Recent Activities">
-                  {!recentActivities.length && (
-                    <EmptyData />
-                  )}
+                <div className="grid min-w-0 grid-cols-1 gap-3 md:max-xl:col-span-2 md:max-xl:grid-cols-2">
+                  <Card title="Top Products" label="Sales orders">
+                    <div className="min-w-0">
+                      <DonutChart data={products} compact />
+                    </div>
+                  </Card>
+                  <Card title="Top Channels" label="Lead sources">
+                    <div className="max-h-40 overflow-auto">
+                      <ProgressList data={analytics?.sources || []} />
+                    </div>
+                  </Card>
+                </div>
+              </div>
 
-                  {recentActivities.map(
-                    (item, index) => (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <TaskSummary key={refreshKey} />
+                {/* Sales Achievement Rewards */}
+
+                <div className="bg-gradient-to-r from-[#6109a0] via-[#8122be] to-[#ad2dd2] text-white rounded-xl p-5 flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-bold text-lg">
+                      Sales Achievement Rewards
+                    </h2>
+
+                    <p className="text-sm mt-2">
+                      Earn 10 points for every deal won.
+                    </p>
+
+                    <h3 className="text-2xl font-bold mt-2">
+                      {(summary.wonLeads || 0) * 10} Points
+                    </h3>
+
+                    <p className="text-sm mt-2">
+                      Total Deals Won:{" "}
+                      {summary.wonLeads || 0}
+                    </p>
+
+                    <p className="text-xs text-purple-200 mt-2">
+                      All-time achievement
+                    </p>
+                  </div>
+
+                  <RewardShield />
+                </div>
+              </div>
+
+              <details className="mt-4 border-t border-gray-200">
+                <summary className="cursor-pointer pt-3 text-sm font-semibold text-purple-800">
+                  Advanced Analytics
+                </summary>
+                <div className="pt-4">
+                  {/* New CRM Analytics */}
+
+                  <DashboardAnalytics
+                    analytics={analytics}
+                  />
+
+                  {/* Financial Overview */}
+
+                  <div className="mb-6">
+                    <div className="flex flex-wrap items-center gap-2 mb-4">
+                      <Wallet
+                        size={21}
+                        className="text-purple-700"
+                      />
+
+                      <h2 className="font-bold text-lg">
+                        Sales & Financial Overview
+                      </h2>
+
+                      <span className="text-xs text-gray-500 bg-gray-100 rounded-md px-2 py-1">
+                        All Time
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                      {financialMetrics.map((item) => (
+                        <FinancialCard
+                          key={item.title}
+                          {...item}
+                          onClick={() =>
+                            navigate(item.route)
+                          }
+                        />
+                      ))}
+                    </div>
+
+                    {/* Projected Net Received */}
+
+                    <div className="mt-3 bg-purple-50 border border-purple-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-purple-800">
+                          Projected Net Received
+                        </p>
+
+                        <p className="text-xs text-gray-500 mt-1">
+                          Expected balance after completing all
+                          approved pending refunds.
+                        </p>
+                      </div>
+
+                      <h2 className="text-xl font-semibold text-purple-800">
+                        {currency(
+                          summary.projectedNetReceivedAmount
+                        )}
+                      </h2>
+                    </div>
+                  </div>
+
+                  {/* Sales Order Approval */}
+
+                  <div className="mb-6">
+                    <div className="flex items-center gap-2 mb-4">
+                      <ShoppingCart
+                        size={21}
+                        className="text-purple-700"
+                      />
+
+                      <h2 className="font-bold text-lg">
+                        Sales Order Approval
+                      </h2>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {approvalMetrics.map((item) => (
+                        <StatusCard
+                          key={item.title}
+                          {...item}
+                          onClick={() =>
+                            navigate("/sales-orders")
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sales Return Summary */}
+
+                  <div className="mb-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                      <div className="flex items-center gap-2">
+                        <RotateCcw
+                          size={21}
+                          className="text-purple-700"
+                        />
+
+                        <h2 className="font-bold text-lg">
+                          Sales Return Summary
+                        </h2>
+                      </div>
+
                       <button
                         type="button"
-                        key={`${item.id}-${index}`}
+                        onClick={() =>
+                          navigate("/sales-returns")
+                        }
+                        className="text-xs bg-[#700ba8] text-white px-3 py-2 rounded-lg cursor-pointer"
+                      >
+                        View Sales Returns
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+                      {returnMetrics.map((item) => (
+                        <StatusCard
+                          key={item.title}
+                          {...item}
+                          onClick={() =>
+                            navigate("/sales-returns")
+                          }
+                        />
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+                      {[
+                        [
+                          "Returned Quantity",
+                          summary.totalReturnedQuantity || 0,
+                        ],
+                        [
+                          "Completed Refunds",
+                          summary.completedRefunds || 0,
+                        ],
+                        [
+                          "Pending Refund Requests",
+                          summary.pendingRefunds || 0,
+                        ],
+                      ].map(([name, value]) => (
+                        <div
+                          key={name}
+                          className="border border-gray-200 rounded-xl p-4"
+                        >
+                          <p className="text-xs text-gray-500">
+                            {name}
+                          </p>
+
+                          <h3 className="text-xl font-semibold text-purple-700 mt-2">
+                            {value}
+                          </h3>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Module Overview */}
+
+                  <div className="flex items-center gap-2 mb-4">
+                    <h2 className="font-bold text-lg">
+                      Module Overview
+                    </h2>
+
+                    <span className="text-xs text-gray-500">
+                      All Time
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-6">
+                    {moduleStats.map((item) => (
+                      <button
+                        type="button"
+                        key={item.key ?? item.name}
                         onClick={() =>
                           navigate(item.route)
                         }
-                        className="block w-full text-left border-b border-gray-100 py-3 hover:bg-purple-50 cursor-pointer"
+                        className="text-left bg-purple-50 border border-purple-100 rounded-xl p-4 hover:bg-purple-100 cursor-pointer"
                       >
-                        <div className="flex justify-between gap-2">
-                          <p className="text-sm font-medium">
-                            {item.title}
-                          </p>
-
-                          <span className="text-xs text-gray-400 shrink-0">
-                            {String(
-                              item.date || ""
-                            ).slice(0, 10)}
-                          </span>
-                        </div>
-
-                        <p className="text-xs text-purple-700 mt-2">
+                        <p className="text-xs text-purple-600">
                           {item.name}
                         </p>
+
+                        <h2 className="text-2xl font-semibold text-purple-800 mt-2">
+                          {item.value}
+                        </h2>
                       </button>
-                    )
-                  )}
-                </Card>
-
-                <div className="min-w-0 space-y-3">
-                  <Card title="Top Products">
-                    <DonutChart data={products} />
-                  </Card>
-
-                  <Card title="Contact Categories">
-                    <ProgressList data={contactTypes} />
-                  </Card>
-                </div>
-              </div>
-
-              {/* Payment and Service Tickets */}
-
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
-                <Card title="Payment Follow Up">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {[
-                      ["Due Today", dueToday],
-                      ["Next 7 Days", dueThisWeek],
-                      ["Overdue", overdue],
-                    ].map(([name, value]) => (
-                      <div
-                        key={name}
-                        className={`rounded-lg p-4 ${
-                          name === "Overdue"
-                            ? "bg-red-50 text-red-700"
-                            : "bg-purple-50 text-purple-700"
-                        }`}
-                      >
-                        <p className="text-xs">
-                          {name}
-                        </p>
-
-                        <h3 className="text-xl font-semibold mt-2">
-                          {value}
-                        </h3>
-                      </div>
                     ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate("/sales-billing")
-                    }
-                    className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
-                  >
-                    Pending Invoices →{" "}
-                    {pendingInvoices.length}
-                  </button>
-                </Card>
+                  {/* Return and Refund Charts */}
 
-                <Card title="Service Ticket Summary">
-                  <ProgressList data={ticketStatuses} />
+                  <div className="grid grid-cols-1 xl:grid-cols-3 gap-3 mb-4">
+                    <Card title="Sales Return Status">
+                      <DonutChart data={returnStatuses} />
+                    </Card>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate("/service-tickets")
-                    }
-                    className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
-                  >
-                    View Service Tickets
-                  </button>
-                </Card>
-              </div>
+                    <Card title="Refund Status">
+                      <DonutChart data={refundStatuses} />
+                    </Card>
 
-              {/* Sales Achievement Rewards */}
+                    <Card title="Payment & Refund Overview">
+                      <div className="space-y-3">
+                        {[
+                          {
+                            name: "Total Received",
+                            value:
+                              summary.totalReceivedAmount,
+                            color: "text-green-700",
+                          },
+                          {
+                            name: "Completed Refunds",
+                            value:
+                              summary.totalRefundedAmount,
+                            color: "text-red-600",
+                          },
+                          {
+                            name: "Pending Refunds",
+                            value:
+                              summary.totalPendingRefundAmount,
+                            color: "text-orange-600",
+                          },
+                        ].map((item) => (
+                          <div
+                            key={item.key ?? item.name}
+                            className="flex flex-wrap justify-between gap-2 border-b border-gray-100 pb-3 text-sm"
+                          >
+                            <span className="text-gray-500">
+                              {item.name}
+                            </span>
 
-              <div className="bg-gradient-to-r from-purple-800 to-fuchsia-600 text-white rounded-xl p-6 flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-bold text-lg">
-                    Sales Achievement Rewards
-                  </h2>
+                            <span
+                              className={`font-semibold ${item.color}`}
+                            >
+                              {currency(item.value)}
+                            </span>
+                          </div>
+                        ))}
 
-                  <p className="text-sm mt-2">
-                    Earn 10 points for every deal won.
-                  </p>
+                        <div className="bg-purple-50 rounded-lg p-4">
+                          <p className="text-xs text-purple-700">
+                            Net Received
+                          </p>
 
-                  <h3 className="text-3xl font-bold mt-4">
-                    {(summary.wonLeads || 0) * 10} Points
-                  </h3>
+                          <h3 className="text-xl font-semibold text-purple-800 mt-2">
+                            {currency(
+                              summary.totalNetReceivedAmount
+                            )}
+                          </h3>
+                        </div>
+                      </div>
+                    </Card>
+                  </div>
 
-                  <p className="text-sm mt-2">
-                    Total Deals Won:{" "}
-                    {summary.wonLeads || 0}
-                  </p>
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
+                    {/* Recent Activities */}
 
-                  <p className="text-xs text-purple-200 mt-2">
-                    All-time achievement
-                  </p>
+                    <Card title="Recent Activities">
+                      {!recentActivities.length && (
+                        <EmptyData />
+                      )}
+
+                      {recentActivities.map(
+                        (item, index) => (
+                          <button
+                            type="button"
+                            key={`${item.id}-${index}`}
+                            onClick={() =>
+                              navigate(item.route)
+                            }
+                            className="block w-full text-left border-b border-gray-100 py-3 hover:bg-purple-50 cursor-pointer"
+                          >
+                            <div className="flex justify-between gap-2">
+                              <p className="text-sm font-medium">
+                                {item.title}
+                              </p>
+
+                              <span className="text-xs text-gray-400 shrink-0">
+                                {String(
+                                  item.date || ""
+                                ).slice(0, 10)}
+                              </span>
+                            </div>
+
+                            <p className="text-xs text-purple-700 mt-2">
+                              {item.name}
+                            </p>
+                          </button>
+                        )
+                      )}
+                    </Card>
+
+                    <div className="min-w-0 space-y-3">
+                      <Card title="Contact Categories">
+                        <ProgressList data={contactTypes} />
+                      </Card>
+                    </div>
+                  </div>
+
+                  {/* Payment and Service Tickets */}
+
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-4">
+                    <Card title="Payment Follow Up">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {[
+                          ["Due Today", dueToday],
+                          ["Next 7 Days", dueThisWeek],
+                          ["Overdue", overdue],
+                        ].map(([name, value]) => (
+                          <div
+                            key={name}
+                            className={`rounded-lg p-4 ${
+                              name === "Overdue"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-purple-50 text-purple-700"
+                            }`}
+                          >
+                            <p className="text-xs">
+                              {name}
+                            </p>
+
+                            <h3 className="text-xl font-semibold mt-2">
+                              {value}
+                            </h3>
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate("/sales-billing")
+                        }
+                        className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
+                      >
+                        Pending Invoices →{" "}
+                        {pendingInvoices.length}
+                      </button>
+                    </Card>
+
+                    <Card title="Service Ticket Summary">
+                      <ProgressList data={ticketStatuses} />
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate("/service-tickets")
+                        }
+                        className="border border-purple-500 text-purple-700 rounded-lg p-2 text-xs mt-4 cursor-pointer"
+                      >
+                        View Service Tickets
+                      </button>
+                    </Card>
+                  </div>
                 </div>
-
-                <Trophy
-                  size={80}
-                  className="text-yellow-300 shrink-0 hidden sm:block"
-                />
-              </div>
+              </details>
             </div>
           )}
         </main>

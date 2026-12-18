@@ -1,3 +1,4 @@
+import "../workspace.css";
 import {useState} from "react";
 import {Link,useNavigate,useOutletContext,useParams} from "react-router-dom";
 import axios from "axios";
@@ -46,25 +47,36 @@ export function Proformas(){
     .sort((a,b)=>sort[1]*(sort[0]==="totalAmount"?a.totalAmount-b.totalAmount:String(a[sort[0]]??"").localeCompare(String(b[sort[0]]??""),"en",{numeric:true})) );
   const active=rows.filter(r=>r.status!=="Cancelled");
   const sum=key=>money(active.reduce((n,r)=>n+(r[key]||0),0));
-  return <Shell><main className="space-y-5 p-6">
-    <div className="flex justify-between"><h1 className="text-xl font-semibold">Proforma Invoice</h1>
+  return <Shell><main className="crm-page proforma-list space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold">Proforma Invoice</h1>
       <button className={button} onClick={()=>setShow(true)}>+ New Proforma Invoice</button></div>
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-5"><input className={input} placeholder="Invoice, customer, company or type" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <select className={input} value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{["Draft","Pending Approval","Approved","Rejected","Cancelled","Sent","Finance queue"].map(s=><option key={s}>{s}</option>)}</select>
+    <div className="invoice-search">
+    <div className="record-filters">
+      <input aria-label="Find proforma" className={input+" sm:max-w-xs"} placeholder="Invoice, customer, company or type" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <select aria-label="Invoice status" className={input+" sm:max-w-44"} value={status} onChange={e=>setStatus(e.target.value)}><option value="">All statuses</option>{["Draft","Pending Approval","Approved","Rejected","Cancelled","Sent","Finance queue"].map(s=><option key={s}>{s}</option>)}</select>
+      <button className={button} onClick={()=>{setFilters({});setStatus("");setQuery("");}}>Clear filters</button>
+    </div>
+    <details>
+      <summary className="w-fit cursor-pointer rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-purple-800">
+        Filters ({Object.values(filters).filter(Boolean).length})
+      </summary>
+      <div className="mt-2 grid items-end gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {["company","customer","city","entity","orderType"].map(key=><select key={key} aria-label={key} className={input} value={filters[key]||""} onChange={e=>setFilters({...filters,[key]:e.target.value})}>
         <option value="">{columns[key]||"Company"}</option>
         {[...new Set(list?.map(r=>r[key]).filter(Boolean))].sort().map(v=><option key={v}>{v}</option>)}
       </select>)}
       {["from","to"].map(key=><label key={key} className="text-xs">Created {key}<input type="date" className={input} value={filters[key]||""} onChange={e=>setFilters({...filters,[key]:e.target.value})}/></label>)}
-      <button className={button} onClick={()=>{setFilters({});setStatus("");setQuery("");}}>Clear filters</button></div>
-    <div className="overflow-auto rounded-xl border border-purple-200 bg-white"><table className={table}>
+      </div>
+    </details>
+    </div>
+    <div className="crm-table directory-table"><table className={table}>
       <thead><tr>{Object.entries(columns).map(([key,label])=><th key={key}><button className="whitespace-nowrap" onClick={()=>setSort([key,sort[0]===key?-sort[1]:1])}>{label} {sort[0]===key?(sort[1]>0?"\u2191":"\u2193"):""}</button></th>)}</tr></thead>
       <tbody>{rows.map(r=><tr key={r._id} className="hover:bg-purple-50"><td><Link className="whitespace-nowrap text-purple-700" to={path+"/"+r._id}>{number(r._id)}</Link></td>
         <td><b>{r.customer}</b><p>{r.company}</p></td><td><span className="whitespace-nowrap rounded-full border px-2 py-1 text-purple-700">{r.status}</span>{r.status==="Approved" && <p>{r.sentAt?"Sent ":""}{r.financeAt&&!r.fullyBilled?"Finance queue":""}</p>}</td>
         <td>{r.orderType}</td><td>{r.city}</td><td>{day(r.createdAt)}</td><td>{day(r.followUpDate)}</td><td>{day(r.dueDate)}</td><td>{r.owner}</td><td className="text-purple-700">{money(r.totalAmount)}</td><td>{r.entity}</td></tr>)}</tbody></table>
       {!rows.length && <p className="p-5 text-sm">{error || (list?"No matching invoices":"Loading…")}</p>}
     </div>
-    <div className="flex flex-wrap gap-3">{[["Total Proforma Invoices",rows.length],["Active PI Value",sum("totalAmount")],["Amount Received",sum("received")],["Amount Pending",sum("pending")],["Converted to Final Invoice",active.filter(r=>r.fullyBilled).length]].map(([k,v])=><div key={k} className="min-w-44 flex-1 rounded-lg border border-gray-200 bg-white p-4 text-sm">{k}<b className="block text-lg">{v}</b></div>)}</div>
+    <div className="order-totals grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">{[["Total Proforma Invoices",rows.length],["Active PI Value",sum("totalAmount")],["Amount Received",sum("received")],["Amount Pending",sum("pending")],["Converted to Final Invoice",active.filter(r=>r.fullyBilled).length]].map(([k,v])=><div key={k} className="rounded-lg border border-gray-200 bg-white p-4 text-sm">{k}<b className="block text-lg">{v}</b></div>)}</div>
     {show && <Create list={list||[]} close={()=>setShow(false)}/>}
   </main></Shell>;
 }
@@ -102,22 +114,22 @@ function Invoice({id}){
     if(!r.financeAt && !r.fullyBilled)actions.push("Finance");
   }
   if(admin && r.editable && !r.invoiced && r.status!=="Cancelled")actions.push("Cancel");
-  return <Shell><div className="flex">
-    <aside className="hidden w-52 shrink-0 border-r border-gray-200 bg-white lg:block print:hidden">
-      <input className={input} placeholder="Find invoice" value={search} onChange={e=>setSearch(e.target.value)}/>
+  return <Shell><div className="record-layout flex">
+    <aside className="hidden w-[230px] shrink-0 border-r border-purple-100 bg-[#f5f6fa] pt-4 lg:block print:hidden">
+      <input aria-label="Find invoice" className={input+" bg-white"} placeholder="Find invoice" value={search} onChange={e=>setSearch(e.target.value)}/>
       {others?.filter(i=>[number(i._id),i.company,i.customer].join(" ").toLowerCase().includes(search.toLowerCase())).map(i=>
         <Link key={i._id} to={path+"/"+i._id} onClick={()=>{setTab("Line Items");setAction("");}} className={"block border-b border-gray-100 p-4 text-xs hover:bg-purple-50 "+(i._id===id?"bg-purple-100":"")}>
           <b>{number(i._id)}</b><p>{i.company}</p>{i.status}</Link>)}
     </aside>
-    <main className="min-w-0 flex-1 space-y-4 p-5 text-sm">
+    <main className="crm-page min-w-0 flex-1 space-y-4 p-5 text-sm">
     <style>{'@media print {@page {size:A4;margin:12mm} body * {visibility:hidden} #invoice,#invoice * {visibility:visible} #invoice {position:absolute;inset:0;width:100%} #invoice tr{break-inside:avoid} #invoice td,#invoice th{padding:5px;overflow-wrap:anywhere} #invoice table{table-layout:fixed} #invoice section:first-child{grid-template-columns:repeat(3,minmax(0,1fr))}}'}</style>
-    <div className="flex flex-wrap items-center gap-3 print:hidden"><Link to={path} className="mr-auto text-purple-700">← Proforma Invoice</Link>
+    <div className="record-actions flex flex-wrap items-center gap-3 print:hidden"><Link to={path} className="mr-auto text-purple-700">← Proforma Invoice</Link>
       <button className={button} onClick={()=>setAction("Duplicate")}>Duplicate</button>
       {actions.map(a=><button key={a} className={button} onClick={()=>{setAction(a);setFailure("");}}>{({Edit:"Edit draft",Sent:"Mark as sent",Finance:"Send to finance",Cancel:"Cancel Proforma",Approved:"Approve",Rejected:"Reject",Revise:"Revise Proforma",Submit:"Send for approval"})[a]}</button>)}
       {r.status==="Approved" && r.editable && <><a className={button} href={draft}>Draft customer email</a><Link className={button} to={orderPath+"?billing"}>Order billing</Link></>}
       <button className={button} onClick={()=>{setTab("Line Items");requestAnimationFrame(()=>window.print());}}>Print / Save PDF</button></div>
     <article id="invoice">
-    <section className="grid gap-6 rounded-xl bg-gradient-to-r from-purple-50 to-white p-6 md:grid-cols-3">
+    <section className="record-header grid gap-6 md:grid-cols-3 [&>div]:space-y-2">
       <div><p>Proforma Invoice</p><h1 className="text-xl font-semibold text-purple-700">{number(id)}</h1><p>{r.status} · R{r.revisions.length}</p><p>Created {day(r.createdAt)}</p><p>Due {day(r.dueDate)}</p>
         <div className="print:hidden"><p>Assigned to {r.owner}</p>{r.followUpDate && <p>Follow up {day(r.followUpDate)}</p>}
         {quote._id && <Link className="text-purple-700" to={"/quotations/"+quote._id}>Quotation {quote._id.slice(-6)} &middot; {day(quote.quotationDate)}</Link>}
@@ -129,7 +141,7 @@ function Invoice({id}){
         <p>{r.customer}<br/>{quote.phone} {quote.email}</p><p>{quote.project}</p><Link className="text-purple-700" to={orderPath}>{r.orderType} Order · {r.orderStatus}</Link></div>
       <div>Proforma Invoice Value<b className="block text-purple-700">{money(r.totalAmount)}</b><div className="rounded-lg bg-purple-100 p-3">{r.orderStatus?<><p>Amount received {money(paid)}</p><p>Balance pending {money(r.pending)}</p><p>{payment}</p><p>{r.fullyBilled?"Invoiced":r.invoiced?"Partially invoiced":"Not invoiced"}</p></>:"Order unavailable"}</div></div>
     </section>
-    <section className="overflow-auto rounded-xl bg-white p-5 print:overflow-visible print:p-0">
+    <section className="record-body overflow-auto rounded-xl bg-white p-5 print:overflow-visible print:p-0">
       <div className="print:hidden"><Tabs names={["Line Items","Activity","Attachments","Notes","Revision History","Approvals","Payments"]} tab={tab} setTab={setTab}/></div>
       <Collaboration tab={tab} setTab={setTab} record={r} api={apiRoot+path} reload={reload}/>
       {tab==="Line Items" && <>

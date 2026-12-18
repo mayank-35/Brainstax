@@ -1,3 +1,5 @@
+import RecordLayout from "../components/RecordLayout";
+import "../workspace.css";
 import { useEffect, useState } from "react";
 
 import {
@@ -137,6 +139,10 @@ function SummaryCard({
 
 export default function TicketDetails() {
   const { id } = useParams();
+  return <RecordPage key={id} id={id} />;
+}
+
+function RecordPage({ id }) {
 
   const { user } = useOutletContext();
 
@@ -325,11 +331,11 @@ export default function TicketDetails() {
 
   return (
     <Shell>
-      <main className="space-y-5 p-4 text-sm md:p-6">
+      <RecordLayout path="/service-tickets"><main className="crm-page ticket-page space-y-3">
 
         {/* PAGE HEADER */}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="record-actions flex flex-wrap items-center justify-between gap-3">
 
           <div>
             <Link
@@ -451,7 +457,7 @@ export default function TicketDetails() {
 
         {/* TICKET INFORMATION */}
 
-        <section className="rounded-xl border border-gray-200 bg-white p-6">
+        <section className="record-header rounded-xl border border-gray-200 bg-white p-6">
 
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-5">
 
@@ -491,7 +497,7 @@ export default function TicketDetails() {
             </div>
           </div>
 
-          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 
             <Info
               label="Customer"
@@ -555,7 +561,7 @@ export default function TicketDetails() {
 
         {/* TASK SUMMARY */}
 
-        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
 
           <SummaryCard
             label="Linked Tasks"
@@ -704,7 +710,7 @@ export default function TicketDetails() {
 
         {/* TICKET TABS */}
 
-        <section className="rounded-xl border border-gray-200 bg-white p-5">
+        <section className="record-body rounded-xl border border-gray-200 bg-white p-5">
 
           <Tabs
             names={[
@@ -997,7 +1003,7 @@ export default function TicketDetails() {
           </Popup>
         )}
 
-      </main>
+      </main></RecordLayout>
     </Shell>
   );
 }

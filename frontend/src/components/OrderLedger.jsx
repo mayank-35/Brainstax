@@ -50,12 +50,12 @@ export default function OrderLedger({ order, admin, url, auth, reload }) {
     </div>
     {order.cancellation?.state && <p className="my-3">Cancellation {order.cancellation.state} · {order.cancellation.reason}</p>}
     {order.items?.length ? <>
-      <div className="my-4 grid grid-cols-2 gap-4 rounded-lg bg-[#f2e7ff] p-4 sm:grid-cols-3">
+      <div className="my-4 grid grid-cols-1 gap-3 rounded-xl bg-[#f5edff] p-4 sm:grid-cols-3">
         <span>Total billed<b className="block">{currency(order.billing?.totalAmount || 0)}</b></span>
         <span>Outstanding amount<b className="block">{currency(invoices.reduce((n,i)=>n+(i.paidAt?0:i.totalAmount),0))}</b></span>
         <span>Not yet invoiced<b className="block">{currency(order.totalAmount-(order.billing?.totalAmount||0))}</b></span>
       </div>
-      <div className="overflow-x-auto"><table className="w-full text-left">
+      <div className="crm-table"><table className="w-full text-left">
         <thead className="border-b border-purple-500 text-purple-700"><tr>{["Document ID","Date","Due date","Amount","Status","Actions"].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead>
         <tbody>{invoices.map(i=><tr key={i.id} className="border-b border-gray-100 [&>td]:p-3">
           <td><button className="text-purple-700 underline" onClick={()=>start("view",i)}>INV-{i.id.slice(-8)}</button></td>
@@ -68,7 +68,7 @@ export default function OrderLedger({ order, admin, url, auth, reload }) {
       {!invoices.length && <p className="p-3 text-gray-500">No invoices yet.</p>}
       {order.returns?.map(r=><p key={r._id} className="p-2">Return · INV-{r.installmentId.slice(-8)} · {currency(r.refundAmount)} · {r.approvalStatus} · {r.refundStatus}</p>)}
     </> : <a href="/sales-billing" className="text-purple-700">Open Sales Billing</a>}
-    {form && <dialog className="m-auto w-[min(94vw,574px)] rounded-xl backdrop:bg-black/35"
+    {form && <dialog className="crm-popup m-auto w-[min(94vw,574px)] rounded-xl backdrop:bg-black/35"
       ref={el=>{if(el&&!el.open)el.showModal();}} onCancel={e=>{e.preventDefault();if(!busy)setForm(null);}}>
       <h2 className="border-b border-purple-400 p-5 text-lg text-purple-700">{labels[form.action]}</h2>
       <form className="space-y-4 p-5 text-sm" onSubmit={save}>

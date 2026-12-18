@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useEffectEvent, useState, useEffect } from "react";
 import axios from "axios";
 import { useOutletContext } from "react-router-dom";
@@ -934,11 +937,11 @@ function SalesReturn() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-4 md:p-6">
+        <main className="crm-page transaction-list p-4 md:p-6">
 
           {/* Page Header */}
 
@@ -981,38 +984,10 @@ function SalesReturn() {
 
           {/* Summary Cards */}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
-
-            {cards.map((card) => {
-              const Icon = card.icon;
-
-              return (
-                <div
-                  key={card.label}
-                  className="bg-white border border-gray-100 shadow-sm rounded-xl p-4"
-                >
-                  <div
-                    className={`w-11 h-11 rounded-lg flex items-center justify-center mb-3 ${card.color}`}
-                  >
-                    <Icon size={22} />
-                  </div>
-
-                  <p className="text-sm text-gray-500">
-                    {card.label}
-                  </p>
-
-                  <h2 className="text-xl font-bold text-gray-800 mt-1">
-                    {card.value}
-                  </h2>
-                </div>
-              );
-            })}
-
-          </div>
 
           {/* Search and Filters */}
 
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-4 mb-5">
+          <div className="bg-white rounded-xl border border-gray-200 p-4 mb-5">
 
             <div className="flex flex-wrap gap-3 items-center">
 
@@ -1082,7 +1057,7 @@ function SalesReturn() {
 
           {/* Sales Return Table */}
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+          <div className="bg-white rounded-xl border border-purple-200 overflow-hidden">
 
             <div className="p-4 border-b">
               <h2 className="font-semibold text-gray-800">
@@ -1090,7 +1065,7 @@ function SalesReturn() {
               </h2>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table" tabIndex={0} aria-label="Sales returns" role="region">
 
               <table className="w-full text-sm whitespace-nowrap">
 
@@ -1276,7 +1251,36 @@ function SalesReturn() {
 
           </div>
 
-        </main>
+        <div className="order-totals grid grid-cols-2 xl:grid-cols-5 gap-3 mb-4">
+
+            {cards.map((card) => {
+              const Icon = card.icon;
+
+              return (
+                <div
+                  key={card.label}
+                  className="bg-white border border-gray-200 rounded-xl p-4"
+                >
+                  <div
+                    className={`w-11 h-11 rounded-lg flex items-center justify-center mb-3 ${card.color}`}
+                  >
+                    <Icon size={22} />
+                  </div>
+
+                  <p className="text-sm text-gray-500">
+                    {card.label}
+                  </p>
+
+                  <h2 className="text-xl font-bold text-gray-800 mt-1">
+                    {card.value}
+                  </h2>
+                </div>
+              );
+            })}
+
+          </div>
+          </main>
+        <PageFooter />
 
       </div>
 
@@ -1284,9 +1288,9 @@ function SalesReturn() {
 
       {showModal && (
 
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <ModalFrame label="Sales return" onDismiss={() => setShowModal(false)} busy={saving} wide>
 
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+          <div className="crm-wide bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
 
             <div className="flex justify-between items-center border-b p-5">
 
@@ -1296,7 +1300,7 @@ function SalesReturn() {
                   : "Create Sales Return"}
               </h2>
 
-              <button
+              <button aria-label="Close"
                 disabled={saving}
                 onClick={() =>
                   setShowModal(false)
@@ -1601,7 +1605,7 @@ function SalesReturn() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 
@@ -1609,9 +1613,9 @@ function SalesReturn() {
 
       {showDetails && selectedReturn && (
 
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <ModalFrame label="Sales return details" onDismiss={() => setShowDetails(false)} wide>
 
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
+          <div className="crm-wide bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[92vh] overflow-y-auto">
 
             <div className="flex justify-between items-center p-5 border-b">
 
@@ -1630,7 +1634,7 @@ function SalesReturn() {
 
               </div>
 
-              <button
+              <button aria-label="Close"
                 onClick={() =>
                   setShowDetails(false)
                 }
@@ -2034,7 +2038,7 @@ function SalesReturn() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 

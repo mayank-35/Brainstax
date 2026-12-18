@@ -609,6 +609,7 @@ async function run() {
       await page.getByLabel("Analytics date range").selectOption("today");
       const range=await (await rangeResponse).json();
       assert.deepEqual(range.analytics.range,{from:today,to:today});
+      await page.getByRole("button",{name:"CRM",exact:true}).click();
       await page.getByRole("link",{name:"My Tasks",exact:true}).click();
       await page.waitForURL("**/tasks");
       const uiTask=(await api(admin,"tasks",{...taskBody,title:"Browser proof",repeat:"None",proofRequired:true})).task;
@@ -703,6 +704,7 @@ async function run() {
       await page.getByText("Order History",{exact:true}).click();
       await page.getByText(salesOrder._id.slice(-6).toUpperCase(),{exact:true}).waitFor();
       await page.goto(base+"/proformas");
+      await page.locator("main summary").filter({hasText:"Filters"}).click();
       await page.getByLabel("orderType",{exact:true}).selectOption("Rental");
       await page.getByText("PI-"+rentalPi._id.slice(-6).toUpperCase(),{exact:true}).click();
       await page.getByRole("button",{name:"Payments",exact:true}).click();

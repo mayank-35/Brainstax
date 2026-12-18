@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import "../workspace.css";
+import { apiRoot } from "../components/recordApi";
 
 import { useEffectEvent, useState, useEffect } from "react";
 import axios from "axios";
@@ -30,7 +33,7 @@ import {
   Legend,
 } from "recharts";
 
-const API_URL = `${import.meta.env.VITE_API_URL}/api/leads`;
+const API_URL = `${apiRoot}/leads`;
 
 const COLORS = [
   "#700ba8",
@@ -243,11 +246,11 @@ export default function LeadOverview() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-6">
+        <main className="crm-page">
 
           {/* Page Heading */}
 
@@ -269,7 +272,7 @@ export default function LeadOverview() {
                 onClick={fetchLeads}
                 disabled={loading}
                 title="Refresh Data"
-                className="bg-white border border-gray-200 text-purple-700 p-3 rounded-lg disabled:opacity-50"
+                className="bg-white border border-gray-200 text-purple-700 p-2 rounded-lg disabled:opacity-50"
               >
                 <RefreshCw
                   size={20}
@@ -277,7 +280,7 @@ export default function LeadOverview() {
                 />
               </button>
 
-              <div className="bg-purple-100 text-purple-700 p-3 rounded-lg">
+              <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
                 <ChartNoAxesCombined size={24} />
               </div>
 
@@ -297,7 +300,7 @@ export default function LeadOverview() {
 
           {loading ? (
 
-            <div className="bg-white border border-gray-200 rounded-xl p-16 text-center">
+            <div className="bg-white border border-gray-200 rounded-xl p-8 text-center">
 
               <RefreshCw
                 size={28}
@@ -316,13 +319,13 @@ export default function LeadOverview() {
 
               {/* Summary Cards */}
 
-              <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-3">
 
                 {stats.map(({ title, value, icon: Icon }) => (
 
                   <div
                     key={title}
-                    className="bg-white border border-gray-200 rounded-xl p-5"
+                    className="bg-white border border-gray-200 rounded-2xl p-5"
                   >
 
                     <div className="flex justify-between items-center">
@@ -337,7 +340,7 @@ export default function LeadOverview() {
 
                     </div>
 
-                    <h2 className="text-3xl font-semibold text-purple-800 mt-4 break-words">
+                    <h2 className="text-lg font-medium text-gray-800 mt-2 break-words">
                       {value}
                     </h2>
 
@@ -349,11 +352,11 @@ export default function LeadOverview() {
 
               {/* Pipeline and Location Charts */}
 
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mb-3">
 
                 {/* Pipeline Chart */}
 
-                <div className="bg-white border border-gray-200 rounded-xl p-5 min-w-0">
+                <div className="bg-white border border-gray-200 rounded-2xl p-5 min-w-0">
 
                   <h2 className="font-semibold mb-2">
                     Lead Pipeline
@@ -363,7 +366,7 @@ export default function LeadOverview() {
                     Distribution of leads across sales stages
                   </p>
 
-                  <ResponsiveContainer width="100%" height={300}>
+                  <ResponsiveContainer width="100%" height={238}>
 
                     <BarChart data={pipelineData}>
 
@@ -406,7 +409,7 @@ export default function LeadOverview() {
 
                 {/* Location Chart */}
 
-                <div className="bg-white border border-gray-200 rounded-xl p-5 min-w-0">
+                <div className="bg-white border border-gray-200 rounded-2xl p-5 min-w-0">
 
                   <h2 className="font-semibold mb-2">
                     Leads by Location
@@ -418,7 +421,7 @@ export default function LeadOverview() {
 
                   {locationData.length > 0 ? (
 
-                    <ResponsiveContainer width="100%" height={300}>
+                    <ResponsiveContainer width="100%" height={238}>
 
                       <PieChart>
 
@@ -427,9 +430,10 @@ export default function LeadOverview() {
                           dataKey="value"
                           nameKey="name"
                           cx="50%"
-                          cy="45%"
-                          innerRadius={55}
-                          outerRadius={95}
+                          cy="48%"
+                          isAnimationActive={false}
+                          innerRadius="51%"
+                          outerRadius="84%"
                           paddingAngle={3}
                         >
 
@@ -454,7 +458,7 @@ export default function LeadOverview() {
 
                   ) : (
 
-                    <div className="h-[300px] flex items-center justify-center text-gray-400">
+                    <div className="h-[238px] flex items-center justify-center text-gray-400">
                       No location data available.
                     </div>
 
@@ -466,7 +470,7 @@ export default function LeadOverview() {
 
               {/* Monthly Performance */}
 
-              <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6 min-w-0">
+              <div className="bg-white border border-gray-200 rounded-2xl p-5 mb-6 min-w-0">
 
                 <h2 className="font-semibold mb-2">
                   Monthly Lead Performance
@@ -476,7 +480,7 @@ export default function LeadOverview() {
                   Leads generated and currently won by creation month
                 </p>
 
-                <ResponsiveContainer width="100%" height={300}>
+                <ResponsiveContainer width="100%" height={238}>
 
                   <LineChart data={monthlyData}>
 
@@ -544,7 +548,7 @@ export default function LeadOverview() {
 
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="crm-table">
 
                   <table className="w-full text-sm text-left whitespace-nowrap">
 
@@ -657,6 +661,7 @@ export default function LeadOverview() {
           )}
 
         </main>
+        <PageFooter />
 
       </div>
 

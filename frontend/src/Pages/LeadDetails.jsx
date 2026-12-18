@@ -1,4 +1,6 @@
-﻿import {useEffect,useState} from "react";
+import { CalendarDays, Circle, CircleDot, MapPin, Phone, UserRound, Clock, Globe } from "lucide-react";
+import RecordLayout from "../components/RecordLayout";
+import {useEffect,useState} from "react";
 import {Link,useParams,useOutletContext} from "react-router-dom";
 import axios from "axios";
 import {apiRoot,auth,button,input,money,useRecord} from "../components/recordApi";
@@ -24,7 +26,11 @@ function Assignment(){
 }
 
 export default function LeadDetails(){
-  const {id}=useParams();
+  const { id } = useParams();
+  return <RecordPage key={id} id={id} />;
+}
+
+function RecordPage({ id }) {
   const admin=useOutletContext()?.user?.role==="Admin";
   const {record:r,error,reload}=useRecord("/leads/"+id,"lead");
   const [tab,setTab]=useState("Overview");
@@ -68,8 +74,8 @@ export default function LeadDetails(){
     }catch(err){setFailure(err.response?.data?.message||"Could not save changes");}
     finally{setBusy(false);}
   }
-  return <Shell><main className="space-y-4 p-5 text-sm">
-    <div className="flex flex-wrap items-center gap-2">
+  return <Shell><RecordLayout path="/leads"><main className="crm-page">
+    <div className="record-actions flex flex-wrap items-center gap-2">
       <Link className="mr-auto text-purple-700" to="/leads">Leads Management</Link>
       {r.active&&admin&&<button className={button} onClick={()=>open("assign")}>Assign salesperson</button>}
       {r.nextStatuses.length>0&&<button className={button} onClick={()=>open("status")}>Change status</button>}
@@ -78,23 +84,32 @@ export default function LeadDetails(){
       {quote?<Link className={button} to={"/quotations/"+quote._id}>View quotation</Link>:
         ongoing&&!r.orders.length&&<Link className="rounded-lg bg-purple-800 px-4 py-2 text-white" to={rental?"/quotations?type=rental":"/quotations"} state={{leadId:id}}>Create {r.leadType} quotation</Link>}
     </div>
-    <div className="grid gap-5 rounded-xl bg-gradient-to-r from-purple-50 to-white p-6 md:grid-cols-3 [&>div]:space-y-2">
-      <div><p className="text-purple-700">{r.active?r.status:"Deactivated"} &middot; {r.leadType}</p>
-        <h1 className="text-xl font-semibold">{r.linkedCompany?<Link to={"/companies/"+r.linkedCompany._id}>{r.linkedCompany.name}</Link>:r.company}</h1>
-        <p>{r.location} &middot; {r.priority} priority</p><p>Assigned to {r.salespersonName||"Unassigned"}</p>
+    <div className="record-header grid gap-5 md:grid-cols-3 [&>div]:space-y-2">
+      <div><p className="inline-flex rounded-full bg-purple-50 px-2 py-1 text-xs text-purple-700">{r.active?r.status:"Deactivated"} &middot; {r.leadType}</p>
+        <h1 className="text-xl font-semibold text-[#6a0dad]">{r.linkedCompany?<Link to={"/companies/"+r.linkedCompany._id}>{r.linkedCompany.name}</Link>:r.company}</h1>
+        <p><MapPin size={14}/>{r.location} &middot; {r.priority} priority</p><p><UserRound size={14}/>Assigned to {r.salespersonName||"Unassigned"}</p>
         {r.lostReason&&<p className="text-red-700">Lost &middot; {r.lostReason}</p>}</div>
       <div><b>{r.linkedContact?<Link className="text-purple-700" to={"/contacts/"+r.linkedContact._id}>{r.name}</Link>:r.name}</b>
-        <p>{r.phone}</p><a className="text-purple-700" href={"mailto:"+encodeURIComponent(r.email)}>{r.email}</a>
+        <p><Phone size={14}/>{r.phone}</p><a className="text-purple-700" href={"mailto:"+encodeURIComponent(r.email)}>{r.email}</a>
         {r.linkedCompany&&<p>Billing address<br/>{r.linkedCompany.billingAddress||"-"}</p>}</div>
-      <div><b>{money(r.value)}</b><p>Source &middot; {r.source||"-"}</p><p>Created {when(r.createdAt)}</p>
-        <p>Closing date &middot; {r.closingDate?.slice(0,10)||"-"}</p><p>Next event &middot; {when(pending[0]?.start)}</p></div>
+      <div><b>{money(r.value)}</b><p><Globe size={14}/>Source &middot; {r.source||"-"}</p><p><CalendarDays size={14}/>Created {when(r.createdAt)}</p>
+        <p><CalendarDays size={14}/>Closing date &middot; {r.closingDate?.slice(0,10)||"-"}</p><p><Clock size={14}/>Next event &middot; {when(pending[0]?.start)}</p></div>
     </div>
     {pending.some(due)&&<div role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">Reminders due &middot; {pending.filter(due).map(v=>v.title).join(", ")}</div>}
-    <section className="overflow-auto rounded-xl bg-white p-5">
+    <section className="record-body overflow-auto bg-white">
       <Tabs names={["Overview","Activity","Status History","Products","Calls","Notes","Attachments"]} tab={tab} setTab={setTab}/>
       <Collaboration tab={tab} setTab={setTab} record={r} api={apiRoot+"/leads"} reload={reload}/>
       {tab==="Status History"&&<Collaboration tab="Activity" record={{activityHistory:r.activityHistory.filter(a=>["Status","Created","Deactivated","Reactivated"].includes(a.action))}}/>}
       {tab==="Overview"&&<>
+        <h2 className="font-semibold">Lead Status</h2>
+        <ol className="record-stage">
+          {["Open", "Qualified", "Proposal", "Negotiation", r.status === "Lost" ? "Lost" : "Won"].map(stage => (
+            <li key={stage} aria-current={stage === r.status ? "step" : undefined}>
+              {stage === r.status ? <CircleDot size={18}/> : <Circle size={14}/>}
+              {stage}
+            </li>
+          ))}
+        </ol>
         <div className="mb-4 flex flex-wrap items-center gap-3"><b className="mr-auto">Events and follow-ups</b>
           {ongoing&&<><button className={button} onClick={()=>open("followUp")}>Schedule follow-up</button>
           <button className={button} onClick={()=>open("event")}>Create Event</button></>}</div>
@@ -156,5 +171,5 @@ export default function LeadDetails(){
         <label>Duration in seconds<input className={input} name="duration" type="number" min="0" max="86400"/></label>
         <label>Call notes<textarea className={input} name="remark" maxLength={2000}/></label></>}
     </Popup>}
-  </main></Shell>;
+  </main></RecordLayout></Shell>;
 }

@@ -1,0 +1,264 @@
+﻿/* Route-level rules. The completed dashboard, leads list and navigation use separate layouts. */
+@media screen {
+  .crm-surface {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    background: #f5f6fa;
+    color: #242936;
+  }
+  .crm-surface > main, .crm-surface > .record-layout { flex: 1; }
+  .crm-surface .crm-page {
+    font-family: "Source Sans 3", "Source Sans Pro", "Segoe UI", sans-serif;
+    color: #222837;
+  }
+  .crm-surface > main.crm-page { padding: 50px 30px 32px 32px; }
+  .crm-surface .crm-page h1 { font-size: 22px; font-weight: 600; letter-spacing: 0; }
+  .crm-footer {
+    margin-top: auto;
+    min-height: 44px;
+    padding: 8px 32px;
+    background: white;
+    color: #696969;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .crm-surface .crm-table {
+    border-radius: 15px;
+    border-color: #af72e1;
+    scrollbar-width: thin;
+  }
+  .crm-surface .crm-page table { font-size: 11.5px; }
+  .crm-surface .crm-page table thead { color: #7405b9; border-bottom: 1px solid #8e2bde; }
+  .crm-surface .crm-page table th { font-size: 11px; font-weight: 600; }
+  .crm-surface .crm-page table tbody tr + tr { border-color: #d7ddea; }
+  .crm-surface .crm-page table tbody tr:hover { background: #f6f0ff; }
+  .crm-surface .crm-page table td > span.rounded-full {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid currentColor;
+    background: white;
+    padding: 0 6px;
+    font-size: 10px;
+    line-height: 15px;
+  }
+  .crm-surface .crm-page table td > span.rounded-full.text-white { color: #6a0dad; }
+  .crm-surface .crm-page :is(a,button).text-white { font-weight: 500; }
+  .crm-surface .crm-page :is(a,button).text-white:not(.rounded-full) { padding-block: 8px; }
+  .record-layout { background: #fff; }
+  .record-layout > main.crm-page { padding: 0; min-width: 0; }
+  .record-layout > main > .record-actions {
+    padding: 14px 24px;
+    background: #fcfaff;
+    border-block: 1px solid #ece6f4;
+    margin: 0;
+  }
+  .record-layout .record-actions :is(button,a) { font-size: 12px; }
+  .record-layout .record-header {
+    padding: 24px 32px;
+    background: linear-gradient(105deg,#f8f3ff,#fdfcfe);
+    border: 0;
+    border-radius: 0;
+    margin: 0;
+    line-height: 1.55;
+    font-size: 12px;
+  }
+  .record-header svg { flex: none; color: #842bbd; }
+  .record-header p:has(>svg) { display: flex; align-items: center; gap: 7px; }
+  .record-layout .record-body { padding: 20px 30px; border: 0; margin: 0; }
+  .record-tabs {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 auto 24px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    border-radius: 9px;
+    border: 1px solid #e6e4ec;
+    background: white;
+  }
+  .record-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px;
+    white-space: nowrap;
+    font-size: 12px;
+    border-bottom: 2px solid transparent;
+    color: #666372;
+  }
+  .record-tabs button:hover { background: #faf6ff; }
+  .record-tabs button[aria-pressed=true] { color: #6a0dad; border-color: currentColor; }
+  .record-tabs button:focus-visible { outline-offset: -3px; }
+  .crm-page .record-stage {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    padding-block: 14px 22px;
+    gap: 10px;
+    font-size: 12px;
+    color: #686774;
+  }
+  .record-stage li { display: flex; align-items: center; gap: 7px; }
+  .record-stage li:not(:last-child) { flex: 1; }
+  .record-stage li:not(:last-child)::after { content: ""; flex: 1; height: 1px; background: #ddd7e4; min-width: 12px; }
+  .record-stage [aria-current] { font-weight: 600; color: #6a0dad; }
+  @media (min-width: 768px) {
+    .crm-surface .crm-page table :is(th,td) { height: 44px; padding-block: 7px; }
+  }
+  @media (max-width: 1023px) {
+    .crm-surface > main.crm-page, .record-layout .record-header,
+    .record-layout .record-body, .record-layout > main > .record-actions { padding: 18px 14px; }
+    .crm-surface .crm-page h1 { font-size: 20px; }
+    .crm-footer { padding: 12px 16px; font-size: 12px; }
+  }
+}
+@media screen {
+  .record-filter-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-width: 97px;
+    height: 40px;
+    background: white;
+    color: #43506b;
+    border: 1px solid #d6dce8;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .record-filter-button[aria-expanded=true] { color: #6a0dad; border-color: #ad69e6; }
+  .record-filters, .record-filter-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; }
+  .record-filters { margin-block: 18px 16px; color: #43506b; }
+  .record-filter-button > span {
+    position: absolute;
+    top: -6px;
+    right: -9px;
+    border-radius: 20px;
+    background: #dc143c;
+    color: white;
+    font-size: 12px;
+    min-width: 19px;
+    line-height: 19px;
+  }
+  .record-filter-fields { min-width: 0; flex: 1; }
+  .record-filter-fields > :is(label,select,input) { width: auto; max-width: 100%; min-width: 0; }
+  .record-filter-fields > :is(label,select,input):not(:focus-within) {
+    background: transparent;
+    border-color: transparent;
+    padding: 5px 0;
+    font-size: 13px;
+  }
+  .record-filter-fields > input:first-child { flex: 1; min-width: min(190px,100%); }
+  .record-filter-fields:not(.is-expanded) > .extra-filter { display: none; }
+  .record-filter-fields.is-expanded {
+    flex-basis: 100%;
+    order: 3;
+    background: white;
+    border: 1px solid #e7e1ee;
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .record-filter-fields.is-expanded > :is(select,input) { border: 1px solid #dedfe8; padding: 6px 9px; }
+  .record-summary { margin-top: 14px; }
+  .record-summary > summary {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    gap: 6px;
+    font-size: 12px;
+    color: #6a0dad;
+    cursor: pointer;
+    padding: 8px 0;
+  }
+  .record-summary[open] > summary svg { transform: rotate(180deg); }
+  .crm-page .directory-table { overflow: auto; max-height: 445px; }
+  .crm-page .directory-table table { border-collapse: separate; border-spacing: 0; }
+  .crm-page .directory-table thead { position: sticky; top: 0; z-index: 2; }
+  .crm-page .directory-table thead th { background: #fff; border-bottom: 1px solid #8e2bde; white-space: nowrap; }
+  .crm-page .directory-table tr + tr td { border-top: 1px solid #d7ddea; }
+  .crm-page .directory-table td { vertical-align: middle; }
+  .crm-page .directory-table :is(th,td) { padding-inline: 10px; }
+  .crm-page .directory-table td button { font-size: 12px; }
+  .crm-page .directory-table:focus-visible { outline: 2px solid #6a0dad; outline-offset: 2px; }
+  .product-dialog { border: 1px solid #ede7f3; }
+  .product-dialog button small { font-size: 11px; }
+  @media (max-width: 767px) {
+    .record-filter-fields { order: 3; flex-basis: 100%; gap: 6px 12px; }
+    .record-filter-fields > input:first-child { flex-basis: 100%; }
+    .record-filter-fields.is-expanded > * { width: 100%; }
+    .record-filters { margin-block: 12px; }
+  }
+}
+@media screen {
+  .order-totals > div {
+    min-height: 110px;
+    border: 1px solid #d1d1d1;
+    border-radius: 12px;
+    padding: 16px 20px;
+    font-size: 13px;
+    color: #676776;
+  }
+  .order-totals :is(b,h2) { display: block; color: #282533; font-size: 16px; font-weight: 500; margin-top: 10px; }
+  .crm-surface .sales-document #order-print {
+    border: 0;
+    box-shadow: none;
+    max-width: unset;
+    background: white;
+  }
+  .sales-document #order-print > div:first-child { display: none; }
+  .sales-document #order-print > div:nth-child(2) { padding: 16px 30px; }
+  .sales-document .order-decision { padding: 0 16px; margin-bottom: 10px; }
+  .sales-document .order-decision > .grid > div { padding: 12px; }
+  .sales-document .order-decision .mt-4 { margin-top: 8px; }
+  .sales-document .order-decision .rounded-full { padding: 3px 9px; font-size: 12px; }
+  .record-layout #invoice > .record-header { padding-block: 28px; }
+  .record-layout #invoice > .record-body { margin-top: 0; }
+  .invoice-search { display: grid; gap: 12px; align-items: center; }
+  .invoice-search summary { display: inline-flex; align-items: center; height: 40px; }
+  @media (min-width: 1100px) {
+    .invoice-search { grid-template-columns: auto minmax(0, 1fr); margin-top: 24px; }
+    .invoice-search .record-filters { grid-area: 1 / 2; margin: 0; }
+    .invoice-search details:not([open]) { grid-area: 1 / 1; }
+    .invoice-search details[open], .invoice-search:has([open]) .record-filters { grid-column: 1 / -1; }
+  }
+  @media (max-width:767px) {
+    .sales-document #order-print > div:nth-child(2) { padding: 12px; }
+    .order-totals > div { padding: 14px; min-height: 80px; }
+  }
+}
+@media screen {
+  .transaction-list > div:has(h1) { margin-bottom: 24px; }
+  .transaction-list > div:has(h1) button { min-height: 36px; padding-block: 7px; font-size: 13px; }
+  .transaction-list > .order-totals { margin-top: 16px; }
+  .transaction-list > div:has(.directory-table) { border-radius: 15px; border-color: #d7ddea; }
+  .transaction-list .directory-table { border: 1px solid #ad69e6; }
+  .transaction-list .directory-table :is(th,td) { padding-block: 7px; height: 44px; }
+  .transaction-list .directory-table tbody tr:hover { background: #f6f0ff; }
+}
+@media screen {
+  .record-header .customer-balance { font-size: 12px; background: linear-gradient(120deg,#f0e1ff,#f7f1ff); }
+  .customer-balance p { display:flex; justify-content:space-between; flex-wrap:wrap; }
+  .customer-balance p:nth-child(3) { padding-top: 8px; border-top: 1px dashed #b181d4; }
+}
+@media screen {
+  .work-list .record-summary { margin-block: 12px; }
+  .work-list .directory-table { max-height: none; border: 1px solid #ad69e6; }
+  .work-list .directory-table :is(th,td) { padding-block: 6px; height: 36px; }
+  .work-list .directory-table tbody tr:hover { background: #f6f0ff; }
+  .ticket-page > :is(section,div):not(.record-header,.record-actions,.record-body) { margin-inline: clamp(12px,2vw,30px); }
+  .ticket-page > .record-header { margin-block: 0; }
+  .ticket-page > .record-header h2 { font-size: 18px; }
+  .ticket-page > .record-body { margin-top: 16px; }
+}
+@media screen {
+  .preferences section, .preferences .bg-white.rounded-xl { border-color: #e2d6ed; border-radius: 15px; box-shadow: none; }
+  .preferences .crm-page h2, .preferences h2 { font-size: 17px; }
+  .preferences :is(input,select) { font-size: 14px; border-radius: 8px; }
+  .preferences button { font-size: 13px; }
+}

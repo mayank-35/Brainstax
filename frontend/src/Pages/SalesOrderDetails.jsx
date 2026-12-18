@@ -1,3 +1,7 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import RecordLayout from "../components/RecordLayout";
+import "../workspace.css";
 import OrderWorkspace from "../components/OrderWorkspace";
 import { useState, useEffect, useEffectEvent } from "react";
 import {
@@ -114,6 +118,10 @@ const statusColors = {
 
 export default function SalesOrderDetails() {
   const { id } = useParams();
+  return <RecordPage key={id} id={id} />;
+}
+
+function RecordPage({ id }) {
   const navigate = useNavigate();
 
   // Role Based Access Control
@@ -862,16 +870,16 @@ export default function SalesOrderDetails() {
         <Sidebar />
       </div>
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
         <div className="no-print">
           <Navbar />
         </div>
 
-        <main className="p-6">
+        <RecordLayout path="/sales-orders"><main className="crm-page sales-document">
 
           {/* Page Header */}
 
-          <div className="flex flex-wrap justify-between items-center gap-4 mb-6 no-print">
+          <div className="record-actions flex flex-wrap justify-between items-center gap-4 no-print">
 
             <div className="flex items-center gap-4">
               <button
@@ -889,7 +897,7 @@ export default function SalesOrderDetails() {
                   Sales Order Details
                 </h1>
 
-                <p className="text-gray-500 mt-1">
+                <p className="sr-only">
                   {isAdmin
                     ? "View, approve and download sales order"
                     : "View, track and download your sales order"}
@@ -905,7 +913,7 @@ export default function SalesOrderDetails() {
                 <button
                   onClick={approveOrder}
                   disabled={approvalLoading}
-                  className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-3 rounded-lg disabled:opacity-50 cursor-pointer"
+                  className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
                 >
                   <CheckCircle size={18} />
                   Approve
@@ -918,7 +926,7 @@ export default function SalesOrderDetails() {
                 <button
                   onClick={openRejectModal}
                   disabled={approvalLoading}
-                  className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-3 rounded-lg disabled:opacity-50 cursor-pointer"
+                  className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
                 >
                   <XCircle size={18} />
                   Reject
@@ -930,7 +938,7 @@ export default function SalesOrderDetails() {
               {!isAdmin &&
                 order &&
                 isPendingApproval && (
-                  <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-700 px-4 py-3 rounded-lg text-sm">
+                  <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 text-yellow-700 px-4 py-2 rounded-lg text-sm">
                     <Clock size={18} />
                     Awaiting Admin Approval
                   </div>
@@ -942,7 +950,7 @@ export default function SalesOrderDetails() {
                 <button
                   onClick={resubmitOrder}
                   disabled={approvalLoading}
-                  className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-lg disabled:opacity-50 cursor-pointer"
+                  className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
                 >
                   <RotateCcw size={18} />
                   Resubmit
@@ -954,7 +962,7 @@ export default function SalesOrderDetails() {
               <button
                 onClick={() => window.print()}
                 disabled={!order || loading}
-                className="flex items-center gap-2 border border-gray-300 bg-white px-4 py-3 rounded-lg hover:bg-gray-100 disabled:opacity-50 cursor-pointer"
+                className="flex items-center gap-2 border border-gray-300 bg-white px-4 py-2 rounded-lg hover:bg-gray-100 disabled:opacity-50 cursor-pointer"
               >
                 <Printer size={18} />
                 Print
@@ -965,7 +973,7 @@ export default function SalesOrderDetails() {
               <button
                 onClick={downloadPDF}
                 disabled={!order || loading}
-                className="flex items-center gap-2 bg-purple-800 hover:bg-purple-900 text-white px-4 py-3 rounded-lg disabled:opacity-50 cursor-pointer"
+                className="flex items-center gap-2 bg-purple-800 hover:bg-purple-900 text-white px-4 py-2 rounded-lg disabled:opacity-50 cursor-pointer"
               >
                 <Download size={18} />
                 Download PDF
@@ -1021,15 +1029,32 @@ export default function SalesOrderDetails() {
 
           {!loading && order && (
             <>
+              <section className="record-header no-print grid gap-5 md:grid-cols-3">
+                <div className="space-y-2">
+                  <strong className="block text-xl text-purple-800">{orderId}</strong>
+                  <p>Order date &middot; {formatDate(order.date)}</p>
+                  <p>{order.status} &middot; {approvalStatus}</p>
+                </div>
+                <div className="space-y-2">
+                  <strong>{order.company || order.customer}</strong>
+                  {order.company && <p>{order.customer}</p>}
+                  <p>{order.product}</p>
+                </div>
+                <div className="space-y-2">
+                  <strong>Sales Order Value</strong>
+                  <p className="font-semibold text-purple-800">{money(grandTotal)}</p>
+                  <p>Payment &middot; {order.payment}</p>
+                </div>
+              </section>
               <OrderWorkspace key={id} tab={tab} setTab={setTab} order={order} admin={isAdmin} api={API} auth={getAuthConfig}
                 update={patch=>setOrder(prev=>prev?._id===id?{...prev,...patch}:prev)} reload={()=>setRefresh(n=>n+1)}/>
 
               {/* Approval Summary */}
 
-              <div hidden={tab!=="Approval" && tab!=="Order"} className="max-w-5xl mx-auto mb-6 no-print">
+              <div hidden={tab!=="Approval" && tab!=="Order"} className="order-decision max-w-5xl mx-auto mb-6 no-print">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
-                  <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <div className="bg-white border border-purple-100 rounded-xl p-4">
                     <div className="flex items-center gap-2 text-gray-500 text-sm">
                       <ShieldCheck size={18} />
                       Approval Status
@@ -1046,7 +1071,7 @@ export default function SalesOrderDetails() {
                     </div>
                   </div>
 
-                  <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <div className="bg-white border border-purple-100 rounded-xl p-4">
                     <div className="flex items-center gap-2 text-gray-500 text-sm">
                       <Package size={18} />
                       Order Status
@@ -1063,7 +1088,7 @@ export default function SalesOrderDetails() {
                     </div>
                   </div>
 
-                  <div className="bg-white border border-gray-200 rounded-xl p-5">
+                  <div className="bg-white border border-purple-100 rounded-xl p-4">
                     <div className="flex items-center gap-2 text-gray-500 text-sm">
                       <Wallet size={18} />
                       Payment Status
@@ -1424,7 +1449,7 @@ export default function SalesOrderDetails() {
                     Product Details
                   </h3>
 
-                  <div className="overflow-x-auto rounded-lg border border-gray-200">
+                  <div className="crm-table">
                     <table className="w-full text-sm">
                       <thead className="bg-purple-800 text-white">
                         <tr>
@@ -1545,7 +1570,7 @@ export default function SalesOrderDetails() {
 
               {/* Approval History */}
 
-              <div hidden={tab!=="Approval"} className="max-w-5xl mx-auto bg-white border border-gray-200 rounded-xl p-6 mt-6 no-print">
+              <div hidden={tab!=="Approval"} className="max-w-5xl mx-auto bg-white border border-purple-200 rounded-xl p-5 mt-4 no-print">
 
                 <div className="flex items-center gap-3 mb-6">
                   <div className="bg-purple-100 text-purple-700 p-3 rounded-lg">
@@ -1627,12 +1652,13 @@ export default function SalesOrderDetails() {
             </>
           )}
         </main>
+        <PageFooter /></RecordLayout>
       </div>
 
       {/* Reject Sales Order Modal - Admin Only */}
 
       {isAdmin && showRejectModal && order && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 no-print">
+        <ModalFrame label="Reject sales order" onDismiss={() => { setShowRejectModal(false); setRejectionReason(""); setRejectionError(""); }} busy={approvalLoading}>
           <div className="bg-white rounded-xl w-full max-w-md p-6">
 
             <div className="flex justify-between items-center mb-5">
@@ -1723,7 +1749,7 @@ export default function SalesOrderDetails() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalFrame>
       )}
     </div>
   );

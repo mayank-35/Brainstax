@@ -49,15 +49,15 @@ export default function OrderWorkspace({order,api,auth,admin,reload,update,tab,s
     ...(order.cancellationHistory||[]).map(c=>({date:c.decidedAt||c.requestedAt,description:"Cancellation "+c.state+" · "+c.reason})),
     ...(order.billing?.installments||[]).flatMap(i=>[{date:i.createdAt,description:"Invoice issued · INV-"+i.id.slice(-8)},
       ...(i.paidAt?[{date:i.paidAt,description:"Payment recorded · INV-"+i.id.slice(-8)}]:[])])].sort((a,b)=>new Date(b.date)-new Date(a.date));
-  return <section className="no-print mx-auto mb-5 max-w-5xl rounded-xl border border-gray-100 bg-white p-4 text-sm">
+  return <section className="no-print mx-auto max-w-5xl bg-white px-4 pt-4 text-sm">
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
       <span>{order.purchaseOrder?.number && "PO "+order.purchaseOrder.number+" · "+order.purchaseOrder.date}</span>
       {canEdit && <button className={button} onClick={()=>open("PO")}>+ Purchase Order Details</button>}
       {canEdit && !order.billing && !order.movements?.length && order.payment==="Unpaid" &&
         <button className="text-xs text-red-600" onClick={()=>setTab("Billing")}>Cancellation options</button>}
     </div>
-    <div className="mx-auto flex max-w-fit overflow-x-auto rounded-xl border border-gray-200">
-      {tabs.map(([name,Icon])=><button key={name} onClick={()=>setTab(name)}
+    <div className="record-tabs">
+      {tabs.map(([name,Icon])=><button key={name} aria-pressed={tab===name} onClick={()=>setTab(name)}
         className={"flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-3 text-xs "+(tab===name?"border-purple-700 text-purple-700":"border-transparent text-gray-500 hover:bg-purple-50")}>
         <Icon size={14}/>{name}</button>)}
     </div>

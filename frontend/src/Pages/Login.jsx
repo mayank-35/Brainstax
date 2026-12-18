@@ -3,6 +3,7 @@ import { Eye, EyeOff, ShieldCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 
+import "./Login.css";
 import hero from "../assets/Rectangle 72.png";
 import logo from "../assets/Group.png";
 
@@ -218,41 +219,41 @@ export default function Login() {
   // ========================================
 
   return (
-    <div className="min-h-screen flex bg-white">
+    <div className="signin-page min-h-dvh flex bg-white lg:p-6">
 
       {/* Left Side Image */}
 
-      <div className="hidden lg:block w-1/2 relative">
+      <div className="relative hidden w-[41.38%] overflow-hidden rounded-3xl lg:block">
 
         <img
           src={hero}
-          alt="Brainstax Background"
-          className="w-full h-screen object-cover"
+          alt=""
+          className="absolute inset-0 size-full object-cover"
         />
 
       </div>
 
       {/* Right Side Login Form */}
 
-      <div className="w-full lg:w-1/2 flex items-center justify-center p-8">
+      <div className="flex min-w-0 flex-1 items-center justify-center px-6 py-8 md:px-12">
 
-        <div className="w-full max-w-md">
+        <div className="w-full max-w-[480px]">
 
           {/* Company Logo */}
 
           <img
             src={logo}
             alt="Brainstax Logo"
-            className="w-[200px] h-auto mb-10"
+            className="mx-auto mb-10 h-auto w-[200px] lg:mb-14 lg:w-[248px]"
           />
 
           {/* Heading */}
 
-          <h2 className="text-3xl font-semibold text-gray-900">
+          <h1 className="mb-7 text-center text-2xl font-medium text-gray-900">
             Sign In
-          </h2>
+          </h1>
 
-          <p className="text-gray-500 mt-2 mb-8">
+          <p className="sr-only">
             Welcome back! Sign in to your Brainstax CRM account.
           </p>
 
@@ -292,7 +293,7 @@ export default function Login() {
               maxLength={254}
               disabled={loading}
               required
-              className="w-full border border-gray-300 rounded-lg p-3 mb-5 outline-none focus:border-purple-700 disabled:bg-gray-50"
+              className="w-full border border-gray-300 rounded-lg p-3 mb-5 outline-none focus:border-purple-700 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-50"
             />
 
             {/* Password */}
@@ -321,7 +322,7 @@ export default function Login() {
                 autoComplete="current-password"
                 disabled={loading}
                 required
-                className="w-full border border-gray-300 rounded-lg p-3 pr-12 outline-none focus:border-purple-700 disabled:bg-gray-50"
+                className="w-full border border-gray-300 rounded-lg p-3 pr-12 outline-none focus:border-purple-700 focus:ring-2 focus:ring-purple-100 disabled:bg-gray-50"
               />
 
               <button
@@ -351,7 +352,7 @@ export default function Login() {
 
             {/* Remember Me and Password Help */}
 
-            <div className="flex justify-between items-center gap-3 my-5 text-sm">
+            <div className="my-4 flex flex-wrap items-center justify-between gap-3 text-sm">
 
               <label className="flex items-center gap-2">
 
@@ -403,7 +404,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-purple-700 hover:bg-purple-800 text-white rounded-lg py-3 font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full bg-[#6a0dad] hover:bg-[#57088e] text-white rounded-lg py-3 font-semibold transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
             >
 
               {loading ? (
@@ -469,7 +470,7 @@ export default function Login() {
 
           {/* Footer */}
 
-          <p className="text-center text-xs text-gray-400 mt-12">
+          <p className="signin-footer text-center text-xs text-gray-500 mt-8">
             © {new Date().getFullYear()} Brainstax.
             All rights reserved.
           </p>

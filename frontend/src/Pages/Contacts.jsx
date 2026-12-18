@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useState, useEffect, useRef } from "react";
 import {useRecord} from "../components/recordApi";
 import { Link,useNavigate,useOutletContext } from "react-router-dom";
@@ -449,11 +452,11 @@ export default function Contacts() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-6">
+        <main className="crm-page transaction-list p-6">
 
           {/* PAGE HEADING */}
 
@@ -564,40 +567,6 @@ export default function Contacts() {
 
           {/* SUMMARY CARDS */}
 
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-
-            {stats.map(({ title, value, icon: Icon }) => (
-
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
-
-                <div className="flex justify-between items-center">
-
-                  <p className="text-sm text-gray-500">
-                    {title}
-                  </p>
-
-                  <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
-
-                    <Icon size={20} />
-
-                  </div>
-
-                </div>
-
-                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
-
-                  {loading ? "..." : value}
-
-                </h2>
-
-              </div>
-
-            ))}
-
-          </div>
 
           {/* CONTACTS TABLE */}
 
@@ -707,7 +676,7 @@ export default function Contacts() {
 
             {/* TABLE */}
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table" tabIndex={0} aria-label="Contact book" role="region">
 
               <table className="w-full text-sm text-left whitespace-nowrap">
 
@@ -975,7 +944,42 @@ export default function Contacts() {
 
           </div>
 
+        <div className="order-totals grid grid-cols-2 xl:grid-cols-4 gap-3 mb-3">
+
+            {stats.map(({ title, value, icon: Icon }) => (
+
+              <div
+                key={title}
+                className="bg-white border border-gray-200 rounded-xl p-5"
+              >
+
+                <div className="flex justify-between items-center">
+
+                  <p className="text-sm text-gray-500">
+                    {title}
+                  </p>
+
+                  <div className="bg-purple-100 text-purple-700 p-2 rounded-lg">
+
+                    <Icon size={20} />
+
+                  </div>
+
+                </div>
+
+                <h2 className="text-3xl font-semibold text-purple-800 mt-3">
+
+                  {loading ? "..." : value}
+
+                </h2>
+
+              </div>
+
+            ))}
+
+          </div>
         </main>
+        <PageFooter />
 
       </div>
 
@@ -985,9 +989,9 @@ export default function Contacts() {
 
       {showModal && (
 
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <ModalFrame label="Contact details" onDismiss={closeModal} busy={saving}>
 
-          <div className="bg-white rounded-xl w-full max-w-xl p-6 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl w-full max-w-xl p-5 max-h-[90vh] overflow-y-auto">
 
             {/* MODAL HEADER */}
 
@@ -1130,7 +1134,7 @@ export default function Contacts() {
 
               {/* TYPE AND STATUS */}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                 <div>
 
@@ -1244,7 +1248,7 @@ export default function Contacts() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 

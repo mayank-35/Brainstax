@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import useSalesPricing,{rentalDays} from "../components/useSalesPricing";
 import ProductCatalog from "../components/ProductCatalog";
 
@@ -18,7 +21,7 @@ import {
   Trash2,
   X,
   Eye,
-  SlidersHorizontal,
+  Hash, MapPin, CalendarDays, Circle, Landmark, ListFilter,
   ArrowDownUp,
   RefreshCw,
   Users,
@@ -376,7 +379,10 @@ export default function Quotations() {
   // AUTOMATIC GST CALCULATION
   // ========================================
 
-  const pricing = useSalesPricing(form,showModal,BASE_URL,getAuthConfig,rental);
+  // Wait for a complete row before asking the server to price it. Zero is valid.
+  const readyForPreview = form.items?.length > 0 &&
+    form.items.every(item => item.price != null && item.price !== "" && Number(item.quantity) > 0);
+  const pricing = useSalesPricing(form, showModal && readyForPreview, BASE_URL, getAuthConfig, rental);
   const days=rentalDays(form.rentalStart,form.rentalEnd);
   const subtotal = pricing?.subtotal;
   const gstAmount = pricing?.gstAmount;
@@ -1135,12 +1141,12 @@ export default function Quotations() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
         <main
-          className="p-5 lg:p-8"
+          className="crm-page"
           style={{
             fontFamily:
               '"Source Sans Pro", "Source Sans 3", sans-serif',
@@ -1151,12 +1157,12 @@ export default function Quotations() {
 
           <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
 
-            <div>
+            <div className="mr-auto flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-gray-800">
                 Quotations
               </h1>
 
-              <button className="mt-1 flex items-center gap-2 text-xs text-gray-500" role="switch" aria-checked={rental}
+              <button className="flex items-center gap-2 text-xs text-gray-600" role="switch" aria-checked={rental}
               onClick={()=>{resetFilters();setSort({key:"createdAt",asc:false});navigate(rental?"/quotations":"/quotations?type=rental");}}>
               Sales Quotations <span className={"flex w-7 rounded-full p-0.5 "+(rental?"justify-end bg-purple-700":"bg-gray-300")}><span className="size-3 rounded-full bg-white"/></span> Rental Quotations
             </button>
@@ -1193,16 +1199,16 @@ export default function Quotations() {
 
           {/* Filters Toolbar */}
 
-          <div className="flex flex-wrap items-center gap-4 mb-4 text-sm text-[#434e62]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 mb-4 text-[13px] text-[#434e62]">
 
             <button
               type="button"
               onClick={() =>
                 setShowFilters((v) => !v)
               }
-              className="relative flex items-center gap-2 bg-white border border-[#dadee6] rounded-lg px-4 py-2"
+              aria-expanded={showFilters} className="record-filter-button"
             >
-              <SlidersHorizontal size={17} />
+              <ListFilter size={17} />
 
               Filters
 
@@ -1214,23 +1220,18 @@ export default function Quotations() {
             </button>
 
             {[
-              "Quote Number",
-              "Company",
-              "Contact",
-              "City",
-              "Date Range",
-              "Entity",
-              "Status",
-            ].map((label) => (
+              ["Quote Number", Hash], ["Company", Building2], ["Contact", UserRound],
+              ["City", MapPin], ["Date Range", CalendarDays], ["Entity", Landmark], ["Status", Circle],
+            ].map(([label, Icon]) => (
               <button
                 key={label}
                 type="button"
                 onClick={() =>
                   setShowFilters(true)
                 }
-                className="hover:text-[#6a0dad]"
+                className="flex items-center gap-2 hover:text-[#6a0dad]"
               >
-                {label}
+                <Icon size={13}/>{label}
               </button>
             ))}
 
@@ -1329,7 +1330,7 @@ export default function Quotations() {
 
           {/* Quotation Table */}
 
-          <div className="bg-white rounded-2xl border border-[#53009080] overflow-hidden">
+          <div className="crm-table directory-table">
 
             <div className="overflow-x-auto">
 
@@ -1625,7 +1626,7 @@ export default function Quotations() {
 
             <div className="grid gap-3">
 
-              <div className="bg-white rounded-xl border border-gray-300 p-5">
+              <div className="bg-white rounded-xl border border-gray-300 px-6 py-4">
 
                 <p className="text-sm text-gray-500">
                   Total Value
@@ -1641,7 +1642,7 @@ export default function Quotations() {
 
               </div>
 
-              <div className="bg-white rounded-xl border border-gray-300 p-5">
+              <div className="bg-white rounded-xl border border-gray-300 px-6 py-4">
 
                 <p className="text-sm text-gray-500">
                   Total Quotes
@@ -1659,7 +1660,7 @@ export default function Quotations() {
 
             </div>
 
-            <div className="bg-white rounded-xl border border-gray-300 p-5">
+            <div className="bg-white rounded-xl border border-gray-300 px-6 py-4">
 
               <h2 className="font-semibold text-sm mb-5">
                 Quote Ageing
@@ -1681,10 +1682,10 @@ export default function Quotations() {
 
                   </div>
 
-                  <div className="h-3 rounded-full bg-[#e3d0ed] overflow-hidden">
+                  <div className="h-3.5 rounded-full bg-[#e3cef0] overflow-hidden">
 
                     <div
-                      className="h-full bg-[#6a0dad]"
+                      className="h-full bg-linear-to-r from-[#6a0dad] to-[#873bc4]"
                       style={{
                         width: `${item.percent}%`,
                       }}
@@ -1700,6 +1701,7 @@ export default function Quotations() {
           </div>
 
         </main>
+        <PageFooter />
 
       </div>
 
@@ -1708,13 +1710,11 @@ export default function Quotations() {
       ======================================== */}
 
       {showCustomerModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+        <ModalFrame label="Select customer" onDismiss={closeModal} busy={saving}>
 
           <div
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="customer-modal-title"
-            className="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden"
+            className="bg-white w-full max-w-[530px] rounded-2xl shadow-xl overflow-hidden"
           >
 
             {/* Modal Heading */}
@@ -1929,7 +1929,7 @@ export default function Quotations() {
 
           </div>
 
-        </div>
+        </ModalFrame>
       )}
 
       {/* ========================================
@@ -1937,13 +1937,11 @@ export default function Quotations() {
       ======================================== */}
 
       {showModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+        <ModalFrame label="Quotation" onDismiss={closeModal} busy={saving} wide>
 
           <div
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="quotation-modal-title"
-            className="bg-white w-full max-w-5xl rounded-2xl shadow-xl max-h-[94vh] overflow-y-auto"
+            className="crm-wide bg-white w-full max-w-5xl rounded-2xl shadow-xl max-h-[94vh] overflow-y-auto"
           >
 
             {/* Header */}
@@ -1997,7 +1995,7 @@ export default function Quotations() {
             {review && revision && (
               <dialog ref={el => { if (el && !el.open) el.showModal(); }}
                 onCancel={e => { e.preventDefault(); if (!saving) setReview(false); }}
-                className="m-auto w-[min(94vw,540px)] rounded-xl bg-white backdrop:bg-black/35">
+                className="crm-popup m-auto w-[min(94vw,540px)] rounded-xl bg-white backdrop:bg-black/35">
                 <h2 className="border-b border-purple-400 p-5 text-lg text-purple-700">Revise Quote</h2>
                 <form onSubmit={saveQuotation} className="grid grid-cols-[30%_1fr] items-center gap-2 p-5 text-xs">
                   {[
@@ -2337,7 +2335,7 @@ export default function Quotations() {
 
                 <section className="border border-gray-200 rounded-xl overflow-hidden">
 
-                  <div className="flex justify-between items-center p-5">
+                  <div className="flex flex-wrap justify-between items-center gap-2 p-5">
 
                     <h3 className="font-semibold text-gray-800">
                       Quotation Products
@@ -2676,7 +2674,7 @@ export default function Quotations() {
 
           </div>
 
-        </div>
+        </ModalFrame>
       )}
 
     </div>

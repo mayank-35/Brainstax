@@ -1,3 +1,7 @@
+import { PageFooter, FilterBar } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import OrderInsights from "../components/OrderInsights";
+import "../workspace.css";
 import {CustomerPicker} from "./Companies";
 import ProductCatalog from "../components/ProductCatalog";
 import useSalesPricing from "../components/useSalesPricing";
@@ -751,7 +755,10 @@ export default function SalesOrders() {
 
   // Form Calculations
 
-  const pricing = useSalesPricing(form,showModal && Boolean(form.items) && !protectedOrder,BASE_URL,getAuthConfig);
+  // A blank unit price is an unfinished row. Zero is a valid price.
+  const readyForPreview = form.items?.length > 0 &&
+    form.items.every(item => item.price != null && item.price !== "" && Number(item.quantity) > 0);
+  const pricing = useSalesPricing(form, showModal && readyForPreview && !protectedOrder, BASE_URL, getAuthConfig);
   const changeLine = (index,change) => setForm(prev=>({...prev,items:prev.items.map((p,i)=>i===index?{...p,...change}:p)}));
   const subtotal =
     Number(form.quantity || 0) *
@@ -766,10 +773,10 @@ export default function SalesOrders() {
     <div className="flex min-h-screen bg-[#f4f5f9]">
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
         <Navbar />
 
-        <main className="p-6">
+        <main className="crm-page p-6">
 
           {/* Page Heading */}
 
@@ -779,17 +786,13 @@ export default function SalesOrders() {
                 Sales Orders
               </h1>
 
-              <p className="text-sm text-gray-500 mt-2">
-                {isAdmin
-                  ? "Create, approve, manage and track organization sales orders."
-                  : "Create, manage and track your sales orders."}
-              </p>
+              <p className="sr-only">{isAdmin ? "Organization sales orders" : "My sales orders"}</p>
             </div>
 
             <button
               onClick={addOrder}
               disabled={loading}
-              className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-2 bg-[#700ba8] text-white px-4 py-2 rounded-lg cursor-pointer disabled:opacity-50"
             >
               <Plus size={18} />
               Create Order
@@ -820,92 +823,20 @@ export default function SalesOrders() {
             </div>
           )}
 
-          {/* Summary Cards */}
-
-          <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 mb-6">
-            {[
-              [
-                "Total Orders",
-                orders.length,
-                "text-purple-800",
-              ],
-              [
-                "Pending Approval",
-                pendingApprovalCount,
-                "text-yellow-600",
-              ],
-              [
-                "Approved Orders",
-                approvedCount,
-                "text-green-600",
-              ],
-              [
-                "Rejected Orders",
-                rejectedCount,
-                "text-red-600",
-              ],
-              [
-                "Completed Orders",
-                completedCount,
-                "text-blue-600",
-              ],
-              [
-                "Completed Order Value",
-                currency(totalRevenue),
-                "text-purple-800",
-              ],
-            ].map(([title, value, color]) => (
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
-                <p className="text-sm text-gray-500">
-                  {title}
-                </p>
-
-                <h2
-                  className={`text-2xl font-semibold mt-3 ${color}`}
-                >
-                  {loading ? "..." : value}
-                </h2>
-              </div>
-            ))}
-          </div>
-
           {/* Sales Orders Table */}
 
-          <div className="bg-white rounded-xl border border-gray-200">
-            <div className="flex flex-wrap justify-between items-center gap-4 p-5">
-              <h2 className="font-semibold">
-                {isAdmin
-                  ? "All Sales Orders"
-                  : "My Sales Orders"}
-              </h2>
-
-              <div className="flex flex-wrap gap-3">
-
-                {/* Search */}
-
-                <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2">
-                  <Search
-                    size={18}
-                    className="text-gray-400"
-                  />
-
-                  <input
-                    value={search}
-                    onChange={(e) =>
-                      setSearch(e.target.value)
-                    }
-                    placeholder="Search orders..."
-                    className="outline-none text-sm"
-                  />
-                </div>
-
+          <div>
+            <FilterBar count={[search.trim(), filter !== "All", approvalFilter !== "All"].filter(Boolean).length}
+              reset={() => { setSearch(""); setFilter("All"); setApprovalFilter("All"); }}>
+              <label className="flex items-center gap-2">
+                <Search size={15} />
+                <input aria-label="Search sales orders" value={search} onChange={e => setSearch(e.target.value)}
+                  placeholder="Search orders..." className="w-44 bg-transparent px-1" />
+              </label>
                 {/* Order Status Filter */}
 
                 <select
-                  value={filter}
+                  aria-label="Order status" value={filter}
                   onChange={(e) =>
                     setFilter(e.target.value)
                   }
@@ -924,11 +855,11 @@ export default function SalesOrders() {
                 {/* Approval Filter */}
 
                 <select
-                  value={approvalFilter}
+                  aria-label="Approval status" value={approvalFilter}
                   onChange={(e) =>
                     setApprovalFilter(e.target.value)
                   }
-                  className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  className="extra-filter border border-gray-300 rounded-lg px-3 py-2 text-sm"
                 >
                   <option value="All">
                     All Approval Status
@@ -938,10 +869,9 @@ export default function SalesOrders() {
                   <option>Approved</option>
                   <option>Rejected</option>
                 </select>
-              </div>
-            </div>
+            </FilterBar>
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table">
               <table className="w-full text-sm text-left whitespace-nowrap">
                 <thead className="bg-purple-50 text-gray-600">
                   <tr>
@@ -1300,19 +1230,72 @@ export default function SalesOrders() {
               </table>
             </div>
 
-            <div className="p-4 text-sm text-gray-500">
+            <div className="pt-1 text-right text-xs text-gray-500">
               Showing {filteredOrders.length} of{" "}
               {orders.length} orders
             </div>
           </div>
+          {/* Summary Cards */}
+
+          <div className="order-totals grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 mt-3">
+            {[
+              [
+                "Total Orders",
+                orders.length,
+                "text-purple-800",
+              ],
+              [
+                "Pending Approval",
+                pendingApprovalCount,
+                "text-yellow-600",
+              ],
+              [
+                "Approved Orders",
+                approvedCount,
+                "text-green-600",
+              ],
+              [
+                "Rejected Orders",
+                rejectedCount,
+                "text-red-600",
+              ],
+              [
+                "Completed Orders",
+                completedCount,
+                "text-blue-600",
+              ],
+              [
+                "Completed Order Value",
+                currency(totalRevenue),
+                "text-purple-800",
+              ],
+            ].map(([title, value, color]) => (
+              <div
+                key={title}
+                className="bg-white border border-gray-200 rounded-xl p-4"
+              >
+                <p className="text-sm text-gray-500">
+                  {title}
+                </p>
+
+                <h2
+                  className={`text-lg font-semibold mt-2 ${color}`}
+                >
+                  {loading ? "..." : value}
+                </h2>
+              </div>
+            ))}
+          </div>
+          <OrderInsights orders={filteredOrders} />
         </main>
+        <PageFooter />
       </div>
 
       {/* Create / Edit Order Modal */}
 
       {showModal && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
+        <ModalFrame label="Sales order" onDismiss={closeModal} busy={saving} wide>
+          <div className="bg-white rounded-xl w-full max-w-2xl p-5 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-6">
               <h2 className="text-xl font-semibold">
                 {editingId
@@ -1683,13 +1666,13 @@ export default function SalesOrders() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalFrame>
       )}
 
       {/* Reject Order Modal - Admin Only */}
 
       {isAdmin && rejectOrder && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <ModalFrame label="Reject sales order" onDismiss={() => { setRejectOrder(null); setRejectionReason(""); setRejectionError(""); }} busy={Boolean(approvalLoading)}>
           <div className="bg-white rounded-xl w-full max-w-md p-6">
             <div className="flex justify-between items-center mb-5">
               <h2 className="text-xl font-semibold text-red-600">
@@ -1776,13 +1759,13 @@ export default function SalesOrders() {
               </div>
             </form>
           </div>
-        </div>
+        </ModalFrame>
       )}
 
       {/* Approval History Modal */}
 
       {historyOrder && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <ModalFrame label="Order history" onDismiss={() => setHistoryOrder(null)}>
           <div className="bg-white rounded-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-5">
               <div>
@@ -1888,7 +1871,7 @@ export default function SalesOrders() {
               </button>
             </div>
           </div>
-        </div>
+        </ModalFrame>
       )}
     </div>
   );

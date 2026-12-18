@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useEffectEvent, useEffect, useState } from "react";
 import axios from "axios";
 
@@ -377,11 +380,11 @@ function UserManagement() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-4 md:p-6">
+        <main className="crm-page transaction-list p-4 md:p-6">
 
           {/* PAGE HEADER */}
 
@@ -474,7 +477,7 @@ function UserManagement() {
 
               {/* SUMMARY CARDS */}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-4 order-totals">
 
                 {stats.map((item) => {
 
@@ -483,25 +486,25 @@ function UserManagement() {
                   return (
                     <div
                       key={item.title}
-                      className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm"
+                      className="bg-white border border-gray-200 rounded-xl p-4"
                     >
 
                       <div className="flex items-center justify-between">
 
                         <div>
 
-                          <p className="text-sm text-gray-500">
+                          <p className="text-xs text-gray-500">
                             {item.title}
                           </p>
 
-                          <h2 className="text-3xl font-bold text-gray-900 mt-2">
+                          <h2 className="text-xl font-semibold text-gray-900 mt-2">
                             {loading || error ? "—" : item.value}
                           </h2>
 
                         </div>
 
                         <div
-                          className={`p-3 rounded-xl ${item.background} ${item.color}`}
+                          className={`p-1.5 md:p-3 rounded-xl ${item.background} ${item.color}`}
                         >
                           <Icon size={24} />
                         </div>
@@ -599,7 +602,7 @@ function UserManagement() {
 
                 {/* USERS TABLE */}
 
-                <div className="overflow-x-auto">
+                <div className="crm-table directory-table" tabIndex={0} role="region" aria-label="Users">
 
                   <table className="w-full text-sm text-left">
 
@@ -823,6 +826,7 @@ function UserManagement() {
           )}
 
         </main>
+        <PageFooter />
 
       </div>
 
@@ -830,11 +834,9 @@ function UserManagement() {
 
       {showModal && (
 
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <ModalFrame label="User details" onDismiss={closeModal} busy={saving}>
 
           <div
-            role="dialog"
-            aria-modal="true"
             aria-labelledby="employee-modal-title"
             className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
           >
@@ -1028,7 +1030,7 @@ function UserManagement() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 

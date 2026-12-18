@@ -1,3 +1,6 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useState, useEffect, useEffectEvent } from "react";
 import axios from "axios";
 import { useOutletContext } from "react-router-dom";
@@ -923,11 +926,11 @@ export default function SalesBilling() {
 
         <Sidebar />
 
-        <div className="flex-1 min-w-0">
+        <div className="crm-surface flex-1 min-w-0">
 
           <Navbar />
 
-          <main className="p-6">
+          <main className="crm-page transaction-list p-6">
 
             {/* Page Header */}
 
@@ -992,40 +995,6 @@ export default function SalesBilling() {
 
             {/* Dashboard Cards */}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-6">
-
-              {stats.map((item) => {
-                const Icon = item.icon;
-
-                return (
-                  <div
-                    key={item.title}
-                    className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm"
-                  >
-
-                    <div className="flex justify-between items-center">
-
-                      <p className="text-sm text-gray-500">
-                        {item.title}
-                      </p>
-
-                      <div
-                        className={`p-3 rounded-lg ${item.color}`}
-                      >
-                        <Icon size={21} />
-                      </div>
-
-                    </div>
-
-                    <h2 className="text-2xl font-bold text-gray-800 mt-4 break-words">
-                      {loading ? "..." : item.value}
-                    </h2>
-
-                  </div>
-                );
-              })}
-
-            </div>
 
             {/* Approval Information */}
 
@@ -1085,7 +1054,7 @@ export default function SalesBilling() {
 
             {/* Invoice Table */}
 
-            <div className="bg-white border border-gray-200 rounded-xl shadow-sm">
+            <div className="bg-white border border-purple-200 rounded-xl">
 
               {/* Search and Filters */}
 
@@ -1195,7 +1164,7 @@ export default function SalesBilling() {
                   Loading invoices...
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="crm-table directory-table" tabIndex={0} aria-label="Sales invoices" role="region">
 
                   <table className="w-full text-sm whitespace-nowrap">
 
@@ -1492,7 +1461,42 @@ export default function SalesBilling() {
 
             </div>
 
+          <div className="order-totals grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+
+              {stats.map((item) => {
+                const Icon = item.icon;
+
+                return (
+                  <div
+                    key={item.title}
+                    className="bg-white border border-gray-200 rounded-xl p-4"
+                  >
+
+                    <div className="flex justify-between items-center">
+
+                      <p className="text-sm text-gray-500">
+                        {item.title}
+                      </p>
+
+                      <div
+                        className={`p-3 rounded-lg ${item.color}`}
+                      >
+                        <Icon size={21} />
+                      </div>
+
+                    </div>
+
+                    <h2 className="text-2xl font-bold text-gray-800 mt-4 break-words">
+                      {loading ? "..." : item.value}
+                    </h2>
+
+                  </div>
+                );
+              })}
+
+            </div>
           </main>
+        <PageFooter />
 
         </div>
 
@@ -1501,7 +1505,7 @@ export default function SalesBilling() {
         {/* ======================================== */}
 
         {showModal && (
-          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <ModalFrame label="Sales invoice" onDismiss={closeModal} busy={saving || orderLoading} wide>
 
             <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
 
@@ -1523,7 +1527,7 @@ export default function SalesBilling() {
 
                 </div>
 
-                <button
+                <button aria-label="Close"
                   onClick={closeModal}
                   disabled={saving || orderLoading}
                   className="text-gray-500 hover:text-gray-800 cursor-pointer"
@@ -1737,7 +1741,7 @@ export default function SalesBilling() {
 
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
                   <div>
 
@@ -2007,7 +2011,7 @@ export default function SalesBilling() {
 
             </div>
 
-          </div>
+          </ModalFrame>
         )}
 
         {/* ======================================== */}
@@ -2015,7 +2019,7 @@ export default function SalesBilling() {
         {/* ======================================== */}
 
         {viewInvoice && (
-          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <ModalFrame label="Invoice details" onDismiss={() => setViewInvoice(null)} wide>
 
             <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
 
@@ -2033,7 +2037,7 @@ export default function SalesBilling() {
 
                 </div>
 
-                <button
+                <button aria-label="Close"
                   onClick={() =>
                     setViewInvoice(null)
                   }
@@ -2068,7 +2072,7 @@ export default function SalesBilling() {
 
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 bg-gray-50 border rounded-xl p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-gray-50 border rounded-xl p-4">
 
                   {[
                     [
@@ -2202,7 +2206,7 @@ export default function SalesBilling() {
 
             </div>
 
-          </div>
+          </ModalFrame>
         )}
 
       </div>
@@ -2212,9 +2216,9 @@ export default function SalesBilling() {
       {/* ======================================== */}
 
       {printInvoice && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+        <div className="crm-popup fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
 
-          <div className="bg-white rounded-xl w-full max-w-3xl p-8 max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible print:max-w-none print:rounded-none print:p-0">
+          <div className="crm-wide bg-white rounded-xl w-full max-w-3xl p-8 max-h-[90vh] overflow-y-auto print:max-h-none print:overflow-visible print:max-w-none print:rounded-none print:p-0">
 
             {/* Preview Header */}
 

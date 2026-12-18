@@ -1,3 +1,5 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import "../workspace.css";
 import { useEffectEvent, useState, useEffect } from "react";
 import {
   useLocation,
@@ -583,15 +585,15 @@ export default function Settings() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-4 md:p-6">
+        <main className="crm-page preferences p-4 md:p-6">
 
           {/* Page Heading */}
 
-          <div className="mb-6">
+          <div className="mx-auto mb-5 max-w-6xl">
 
             <h1 className="text-2xl font-semibold">
               Settings
@@ -632,7 +634,7 @@ export default function Settings() {
 
           ) : (
 
-            <div className="max-w-5xl space-y-6">
+            <div className="mx-auto max-w-6xl space-y-4">
 
               {/* Profile Card */}
 
@@ -780,7 +782,7 @@ export default function Settings() {
                   className="space-y-5"
                 >
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
                     {/* Full Name */}
 
@@ -973,7 +975,7 @@ export default function Settings() {
 
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
                   {/* Organization Name */}
 
@@ -1361,7 +1363,7 @@ export default function Settings() {
 
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
                   {/* Account Created */}
 
@@ -1478,6 +1480,7 @@ export default function Settings() {
           )}
 
         </main>
+        <PageFooter />
 
       </div>
 

@@ -1,3 +1,7 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import { SummaryGroup } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import "../workspace.css";
 import { useEffectEvent, useState, useEffect, useRef } from "react";
 import { useRecord } from "../components/recordApi";
 import { Link, useOutletContext } from "react-router-dom";
@@ -785,11 +789,11 @@ export default function ServiceTickets() {
 
       <Sidebar />
 
-      <div className="min-w-0 flex-1">
+      <div className="crm-surface min-w-0 flex-1">
 
         <Navbar />
 
-        <main className="space-y-6 p-4 md:p-6">
+        <main className="crm-page work-list space-y-4">
 
           {/* PAGE HEADER */}
 
@@ -866,7 +870,8 @@ export default function ServiceTickets() {
 
           {/* SUMMARY CARDS */}
 
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
+          <SummaryGroup title="Ticket filters">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
 
             {stats.map((stat) => {
               const Icon = stat.icon;
@@ -876,7 +881,7 @@ export default function ServiceTickets() {
                   type="button"
                   key={stat.title}
                   onClick={() => selectCard(stat)}
-                  className="rounded-xl border border-gray-200 bg-white p-4 text-left transition hover:border-purple-400 hover:shadow-sm"
+                  className="rounded-xl border border-gray-200 bg-white p-3 text-left transition hover:border-purple-400 hover:shadow-sm"
                 >
 
                   <div className="flex items-center justify-between gap-2">
@@ -902,6 +907,7 @@ export default function ServiceTickets() {
             })}
 
           </div>
+          </SummaryGroup>
 
           {/* TICKET TABLE */}
 
@@ -1038,7 +1044,7 @@ export default function ServiceTickets() {
 
             {/* TABLE */}
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table" role="region" aria-label="Service tickets" tabIndex={0}>
 
               <table className="w-full whitespace-nowrap text-left text-sm">
 
@@ -1317,6 +1323,7 @@ export default function ServiceTickets() {
           </section>
 
         </main>
+        <PageFooter />
 
       </div>
 
@@ -1326,11 +1333,9 @@ export default function ServiceTickets() {
 
       {showModal && (
 
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <ModalFrame label="Service ticket" onDismiss={closeModal} busy={saving}>
 
           <div
-            role="dialog"
-            aria-modal="true"
             aria-label={
               editingId
                 ? "Edit Service Ticket"
@@ -1706,7 +1711,7 @@ export default function ServiceTickets() {
 
           </div>
 
-        </div>
+        </ModalFrame>
       )}
 
     </div>

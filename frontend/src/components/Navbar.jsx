@@ -823,14 +823,14 @@ export default function Navbar() {
   return (
     <header
       ref={navbarRef}
-      className="min-h-18 bg-white border-b border-gray-200 flex items-center justify-between gap-4 px-4 md:px-6 py-3 relative z-40"
+      className="h-[64px] shrink-0 bg-white border-b border-gray-100 flex items-center justify-between gap-3 px-4 md:px-6 relative z-40"
     >
 
       {/* GLOBAL SEARCH */}
 
-      <div className="relative w-40 sm:w-64 md:w-80">
+      <div className="relative flex-1 max-w-[360px] min-w-0">
 
-        <div className="flex items-center gap-3 bg-gray-50 border border-gray-200 rounded-lg px-4 py-2">
+        <div className="flex items-center gap-2 bg-[#F7F8FA] border border-[#E2E4E9] rounded-md px-3 h-9">
 
           <Search
             size={19}
@@ -839,7 +839,7 @@ export default function Navbar() {
 
           <input
             type="text"
-            placeholder="Search modules..."
+            placeholder="Search"
             aria-label="Search modules"
             value={search}
             onFocus={() =>
@@ -860,7 +860,7 @@ export default function Navbar() {
                 );
               }
             }}
-            className="bg-transparent outline-none w-full text-sm"
+            className="bg-transparent outline-none w-full min-w-0 text-sm"
           />
 
           {search && (
@@ -924,34 +924,7 @@ export default function Navbar() {
 
       {/* RIGHT SECTION */}
 
-      <div className="flex items-center gap-3 md:gap-5">
-
-        {/* ORGANIZATION INFORMATION */}
-
-        <div className="hidden lg:flex items-center gap-2 border-r border-gray-200 pr-5">
-
-          <div className="w-9 h-9 bg-purple-50 rounded-lg flex items-center justify-center">
-
-            <Building2
-              size={19}
-              className="text-purple-700"
-            />
-
-          </div>
-
-          <div>
-
-            <p className="text-xs text-gray-400">
-              Organization
-            </p>
-
-            <p className="text-sm font-semibold text-gray-700">
-              {organizationName}
-            </p>
-
-          </div>
-
-        </div>
+      <div className="flex items-center gap-3 md:gap-5 shrink-0">
 
         {/* NOTIFICATIONS */}
 
@@ -959,22 +932,18 @@ export default function Navbar() {
 
           <button
             type="button"
-            aria-label="Notifications"
+            aria-label={`Notifications, ${notifications.length} alert categories`}
             aria-expanded={
               activeMenu === "notifications"
             }
             onClick={toggleNotifications}
-            className="relative text-gray-600 hover:text-purple-700 cursor-pointer"
+            className="relative w-9 h-9 flex items-center justify-center rounded-lg text-gray-600 hover:bg-purple-50 hover:text-purple-700 cursor-pointer"
           >
 
-            <Bell size={24} />
+            <Bell size={21} strokeWidth={1.7} />
 
             {notifications.length > 0 && (
-              <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-xs flex items-center justify-center">
-
-                {notifications.length}
-
-              </span>
+              <span aria-hidden="true" className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-red-500 border-2 border-white" />
             )}
 
           </button>
@@ -1110,31 +1079,21 @@ export default function Navbar() {
             className="flex items-center gap-3 cursor-pointer"
           >
 
-            <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-full bg-purple-100 flex items-center justify-center shrink-0">
 
               <UserRound className="text-purple-700" />
 
             </div>
 
-            <div className="hidden sm:block text-left">
+            <div className="hidden sm:block text-left min-w-0 max-w-[180px]">
 
-              <p className="text-sm font-semibold">
+              <p className="text-xs font-semibold truncate">
                 {user?.name || "User"}
               </p>
 
-              <div className="flex items-center gap-2 mt-1">
-
-                <span
-                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                    isAdmin
-                      ? "bg-purple-100 text-purple-700"
-                      : "bg-blue-100 text-blue-700"
-                  }`}
-                >
-                  {role}
-                </span>
-
-              </div>
+              <p className="text-[10px] text-gray-500 mt-0.5 truncate">
+                {user?.email || ""}
+              </p>
 
             </div>
 

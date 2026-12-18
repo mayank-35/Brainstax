@@ -1,3 +1,7 @@
+import { PageFooter } from "../components/WorkspaceUI";
+import ModalFrame from "../components/ModalFrame";
+import OrderInsights from "../components/OrderInsights";
+import "../workspace.css";
 import { useState, useEffect, useEffectEvent } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import axios from "axios";
@@ -538,11 +542,11 @@ export default function RentalOrders() {
 
       <Sidebar />
 
-      <div className="flex-1 min-w-0">
+      <div className="crm-surface flex-1 min-w-0">
 
         <Navbar />
 
-        <main className="p-4 md:p-6">
+        <main className="crm-page transaction-list p-4 md:p-6">
 
           {/* Page Heading */}
 
@@ -574,7 +578,7 @@ export default function RentalOrders() {
               type="button"
               onClick={addOrder}
               disabled={loading}
-              className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-800 text-white px-4 py-3 rounded-lg cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-2 bg-[#700ba8] hover:bg-purple-800 text-white px-4 py-2 rounded-lg cursor-pointer disabled:opacity-50"
             >
 
               <Plus size={18} />
@@ -613,36 +617,6 @@ export default function RentalOrders() {
 
           {/* Summary Cards */}
 
-          <div className="grid grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
-
-            {[
-              ["Total Rentals", orders.length],
-              ["Active Rentals", activeRentals],
-              ["Returned Rentals", returnedRentals],
-              ["Linked Movements", linkedRentals],
-              ["Total Rental Value", currency(totalValue)],
-            ].map(([title, value]) => (
-
-              <div
-                key={title}
-                className="bg-white border border-gray-200 rounded-xl p-5"
-              >
-
-                <p className="text-sm text-gray-500">
-                  {title}
-                </p>
-
-                <h2 className="text-2xl font-semibold text-purple-800 mt-3">
-
-                  {loading ? "..." : value}
-
-                </h2>
-
-              </div>
-
-            ))}
-
-          </div>
 
           {/* Protection Information */}
 
@@ -679,7 +653,7 @@ export default function RentalOrders() {
 
           <div className="bg-white rounded-xl border border-gray-200">
 
-            <div className="flex flex-wrap justify-between items-center gap-4 p-5">
+            <div className="flex flex-wrap justify-between items-center gap-3 p-4">
 
               <h2 className="font-semibold">
 
@@ -758,7 +732,7 @@ export default function RentalOrders() {
 
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="crm-table directory-table">
 
               <table className="w-full text-sm text-left whitespace-nowrap">
 
@@ -1091,7 +1065,39 @@ export default function RentalOrders() {
 
           </div>
 
+          <div className="order-totals grid grid-cols-2 xl:grid-cols-5 gap-3 mb-3">
+
+            {[
+              ["Total Rentals", orders.length],
+              ["Active Rentals", activeRentals],
+              ["Returned Rentals", returnedRentals],
+              ["Linked Movements", linkedRentals],
+              ["Total Rental Value", currency(totalValue)],
+            ].map(([title, value]) => (
+
+              <div
+                key={title}
+                className="bg-white border border-gray-200 rounded-xl p-4"
+              >
+
+                <p className="text-sm text-gray-500">
+                  {title}
+                </p>
+
+                <h2 className="text-2xl font-semibold text-purple-800 mt-3">
+
+                  {loading ? "..." : value}
+
+                </h2>
+
+              </div>
+
+            ))}
+
+          </div>
+          <OrderInsights orders={filteredOrders} />
         </main>
+        <PageFooter />
 
       </div>
 
@@ -1099,9 +1105,9 @@ export default function RentalOrders() {
 
       {showModal && (
 
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+        <ModalFrame label="Rental order" onDismiss={closeModal} busy={saving} wide>
 
-          <div className="bg-white rounded-xl w-full max-w-2xl p-6 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white rounded-xl w-full max-w-2xl p-5 max-h-[90vh] overflow-y-auto">
 
             {/* Modal Heading */}
 
@@ -1439,7 +1445,7 @@ export default function RentalOrders() {
 
           </div>
 
-        </div>
+        </ModalFrame>
 
       )}
 

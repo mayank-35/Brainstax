@@ -1,0 +1,14 @@
+﻿@media (min-width: 1024px) and (min-height: 940px) {
+  .signin-page > div:last-child {
+    padding: 36px 0 12px 24px;
+    align-items: stretch;
+  }
+  .signin-page > div:last-child > div {
+    display: flex;
+    flex-direction: column;
+  }
+  .signin-page img[alt="Brainstax Logo"] { margin-bottom: 110px; }
+  .signin-page .signin-footer { margin-top: auto; padding-top: 24px; }
+}
+.signin-page form input { border-radius: 8px; min-height: 54px; }
+.signin-page form button[type="submit"] { border-radius: 8px; min-height: 54px; }

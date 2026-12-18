@@ -1,3 +1,4 @@
+import "../workspace.css";
 import { useState, useRef } from "react";
 import axios from "axios";
 import { Package, Search, X } from "lucide-react";
@@ -40,20 +41,20 @@ export default function ProductCatalog({ api, auth, pick, rental=false }) {
     <button type="button" onClick={open} className="rounded-lg border border-purple-700 px-3 py-2 text-xs text-purple-700 hover:bg-purple-50">
       {pick ? "Search catalog" : "Product Catalog"}
     </button>
-    <dialog ref={dialog} onCancel={e => {if(busy)e.preventDefault();}} className="m-auto w-[min(94vw,530px)] rounded-xl p-5 text-sm shadow-xl backdrop:bg-black/35">
-      <div className="mb-4 flex items-center justify-between text-purple-700">
+    <dialog ref={dialog} onCancel={e => {if(busy)e.preventDefault();}} aria-label={pick ? "Add Product" : "Product Catalog"} className={"crm-popup product-dialog m-auto rounded-xl p-5 text-sm shadow-xl backdrop:bg-black/35 " + (pick ? "w-[399px]" : "w-[530px]")}>
+      <div className="mb-3 flex items-center justify-between text-purple-700">
         <h2>{pick ? "Add Product" : "Product Catalog"}</h2>
         <button type="button" aria-label="Close catalog" disabled={busy} onClick={()=>dialog.current.close()}><X size={18}/></button>
       </div>
       {error && <p className="my-3 text-red-700" role="alert">{error}</p>}
-      {!pick && draft ? <form onSubmit={save} className="grid grid-cols-2 gap-3">
+      {!pick && draft ? <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {[["sku","SKU"],["name","Product name"],["hsn","HSN"],["unit","Unit"],["category","Category"],["sellingPrice","Selling price"],["rentalPrice","Rental price"]].map(([key,label]) =>
           <label key={key}>{label}<input required className={input} type={key.endsWith("Price")?"number":"text"} min="0" step="0.01" value={draft[key]??""} onChange={e=>change({[key]:e.target.value})}/></label>)}
         <label>GST rate<select className={input} value={draft.gst} onChange={e=>change({gst:Number(e.target.value)})}>
           {[0,5,12,18,28,40].map(r=><option key={r} value={r}>{r}%</option>)}</select></label>
-        <label className="col-span-2">Description<textarea className={input} value={draft.description||""} onChange={e=>change({description:e.target.value})}/></label>
-        <label className="col-span-2">Image URLs (one HTTPS link per line)<textarea className={input} value={draft.images.join("\n")} onChange={e=>change({images:e.target.value.split("\n")})}/></label>
-        <div className="col-span-2 space-y-2">
+        <label className="col-span-full">Description<textarea className={input} value={draft.description||""} onChange={e=>change({description:e.target.value})}/></label>
+        <label className="col-span-full">Image URLs (one HTTPS link per line)<textarea className={input} value={draft.images.join("\n")} onChange={e=>change({images:e.target.value.split("\n")})}/></label>
+        <div className="col-span-full space-y-2">
           <select aria-label="Add bundle component" className={input} value="" onChange={e=>change({bundle:[...draft.bundle,{productId:e.target.value,quantity:1}]})}>
             <option value="" disabled>Add bundle component</option>
             {products.filter(p=>p.active && !p.bundle.length && p._id!==draft._id && !draft.bundle.some(b=>b.productId===p._id)).map(p=><option key={p._id} value={p._id}>{p.sku} · {p.name}</option>)}
@@ -67,13 +68,13 @@ export default function ProductCatalog({ api, auth, pick, rental=false }) {
         <label><input type="checkbox" checked={draft.active} onChange={e=>change({active:e.target.checked})}/> Active</label>
         <button disabled={busy} className={button}>{busy?"Saving…":"Save Product"}</button>
       </form> : <>
-        <div className="relative"><Search size={16} className="absolute left-3 top-3 text-purple-700"/>
-          <input className={input+" pl-10"} placeholder="Search…" value={search} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}} onChange={e=>setSearch(e.target.value)}/></div>
+        <div className="relative mb-2"><Search size={16} className="absolute left-3 top-3 text-purple-700"/>
+          <input className={input+" pl-10"} aria-label="Search products" placeholder="Search…" value={search} onKeyDown={e=>{if(e.key==="Enter")e.preventDefault();}} onChange={e=>setSearch(e.target.value)}/></div>
         {busy ? <p className="p-4">Loading…</p> : !filtered.length && <p className="p-4">No matching products.</p>}
-        {filtered.map(p=><button key={p._id} type="button" className="flex w-full items-center gap-3 border-b border-gray-100 py-3 text-left hover:bg-purple-50"
+        {filtered.map(p=><button key={p._id} type="button" className="flex w-full items-center gap-3 border-b border-gray-200 px-1 py-2 text-xs text-left hover:bg-purple-50"
           onClick={()=>{ if (pick) {pick(p);dialog.current.close();} else setDraft(p); }}>
-          {p.images[0] ? <img loading="lazy" referrerPolicy="no-referrer" src={p.images[0]} className="size-10 rounded object-contain" alt=""/> : <Package size={24}/>}
-          <span className="flex-1">{p.name} {!p.active && "(Inactive)"}<small className="block">{p.sku} · {p.unit} · GST {p.gst}%</small></span>
+          {p.images[0] ? <img loading="lazy" referrerPolicy="no-referrer" src={p.images[0]} className="size-8 rounded object-contain" alt=""/> : <Package size={24}/>}
+          <span className="min-w-0 flex-1 font-semibold">{p.name} {!p.active && "(Inactive)"}<small className="mt-1 block text-[11px] font-normal text-gray-500">{p.sku} · {p.unit} · GST {p.gst}%</small></span>
           ₹{rental?p.rentalPrice+" / day":p.sellingPrice}
         </button>)}
         {!pick && <button type="button" className={button+" mt-4"} onClick={()=>setDraft(blank)}>+ New Product</button>}
